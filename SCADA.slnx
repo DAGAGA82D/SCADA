@@ -2,8 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/Plant.Core/Plant.Core.csproj" />
     <Project Path="src/Plant.Simulator/Plant.Simulator.csproj" />
+    <Project Path="src/Plant.Station/Plant.Station.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Plant.Core.Tests/Plant.Core.Tests.csproj" />
+    <Project Path="tests/Plant.Simulator.Tests/Plant.Simulator.Tests.csproj" />
   </Folder>
 </Solution>

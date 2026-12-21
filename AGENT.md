@@ -4,8 +4,8 @@
 
 ## 目前狀態
 
-- **階段**：M1 機組模型與 CSV 已實作，25 項測試通過，待正式審查與使用者解說。
-- **下一步**：依 [M1 計畫](docs/plan/M1-plant-model.md) 逐步核對與解說，執行方式見 [README](README.md)。
+- **階段**：M2 虛擬控制器與教官站已實作，T03–T07 通過，待正式審查與使用者解說。
+- **下一步**：依 [M2 計畫](docs/plan/M2-virtual-plc.md) 逐步核對與解說，執行方式見 [README](README.md)。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
 
 ## 怎麼讀這份文件
@@ -18,7 +18,7 @@
 
 | 你要做的事 | 先讀 | 需要數值時再查 |
 | --- | --- | --- |
-| 開始或繼續目前階段 | [M1 計畫](docs/plan/M1-plant-model.md) | [驗收測試](docs/reference/acceptance-tests.md) |
+| 開始或繼續目前階段 | [M2 計畫](docs/plan/M2-virtual-plc.md) | [驗收測試](docs/reference/acceptance-tests.md) |
 | 決定程式放哪個區塊 | [功能區塊](docs/design/modules.md) | |
 | 審查寫好的程式 | [Code Review 流程](docs/plan/code-review.md) | |
 | 看整體進度 | [路線圖](docs/plan/roadmap.md) | |
@@ -57,4 +57,3 @@
 - 階段或步驟完成時，更新「目前狀態」與該階段計畫的勾選框。
 - 進入新階段時才寫它的計畫檔，並把上表第一列改指向它。
 - `docs/` 是唯一依據；claude.ai 上的兩本手冊停留在 2026-12-21 的內容。
-

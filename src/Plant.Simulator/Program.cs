@@ -2,6 +2,17 @@
 using System.Globalization;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args.Contains("--live"))
+{
+    using var server = new LocalServer(15020);
+    using var stop = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+    Console.WriteLine("M2 | Modbus TCP 127.0.0.1:15020 | Ctrl+C 結束");
+    try { await server.Run(stop.Token); }
+    catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+    return;
+}
+
 Directory.CreateDirectory("output");
 Run("T01", 100, 1800);
 Run("T02", 70, 660); // 降載 10 分鐘，再觀察 1 分鐘。

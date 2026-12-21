@@ -3,12 +3,13 @@
 public sealed class UnitModel
 {
     // 設定值依點位表與控制迴路文件。M1 全部固定，M2 起除爐膛壓力外，改為可由命令區調整。
-    public const double LevelSetpointMm = 0;
-    public const double PressureSetpointMPa = 10;
-    public const double TemperatureSetpointC = 540;
-    public const double OxygenSetpointPercent = 2.5;
+    public double LevelSetpointMm { get; private set; } = 0;
+    public double PressureSetpointMPa { get; private set; } = 10;
+    public double TemperatureSetpointC { get; private set; } = 540;
+    public double OxygenSetpointPercent { get; private set; } = 2.5;
     public const double FurnaceSetpointPa = -50;
 
+    public VirtualPlc Plc { get; } = new();
     public Boiler Boiler { get; } = new();
     public Turbine Turbine { get; } = new();
     public SimulationClock Clock { get; } = new();
@@ -27,6 +28,19 @@ public sealed class UnitModel
     readonly PiController furnace = new(0.0004, 0.0001, 0, 1.4);
     readonly PiController load = new(0.3, 0.2, 0, 100);
 
+    public bool SetBoiler(int code, short raw)
+    {
+        switch (code)
+        {
+            case 20 when raw is >= -500 and <= 500: LevelSetpointMm = raw / 10.0; break;
+            case 21 when raw is >= 800 and <= 1020: PressureSetpointMPa = raw / 100.0; break;
+            case 22 when raw is >= 5200 and <= 5420: TemperatureSetpointC = raw / 10.0; break;
+            case 23 when raw is >= 150 and <= 500: OxygenSetpointPercent = raw / 100.0; break;
+            default: return false;
+        }
+        return true;
+    }
+
     public bool SetLoad(double mw)
     {
         if (!(mw >= 30 && mw <= 100)) return false;
@@ -36,22 +50,23 @@ public sealed class UnitModel
 
     public void Step(double heatingValue = 1, double levelNoiseMm = 0, double pressureNoiseMPa = 0)
     {
+        Plc.Scan(Boiler.LevelMm + levelNoiseMm, Boiler.FurnacePa, Turbine.SpeedRpm);
         const double limit = 3.0 / 60 * Dynamics.Dt;
         RampMW += Math.Clamp(TargetMW - RampMW, -limit, limit);
         double droopMW = (Turbine.SpeedRpm - 3600) / (3600 * 0.05) * 100;
         double valve = load.Update(RampMW - Turbine.PowerMW - droopMW, 0.82 * RampMW);
-        Turbine.Step(Boiler.SteamMPa, valve, true);
+        Turbine.Step(Boiler.SteamMPa, Plc.Tripped ? 0 : valve, !Plc.Tripped);
 
         // 三元素給水：蒸汽流量預估需求，水位偏差修正，再追蹤實際給水。
-        double required = level.Update(LevelSetpointMm - (Boiler.LevelMm + levelNoiseMm), Turbine.SteamKgS);
+        double required = level.Update(LevelSetpointMm - Plc.Median, Turbine.SteamKgS);
         double pump = feed.Update(required - FeedKgS, required);
-        FeedKgS = Dynamics.Lag(FeedKgS, pump, 1);
+        FeedKgS = Plc.PumpAFailed && !Plc.PumpB ? 0 : Dynamics.Lag(FeedKgS, pump, 1);
 
         double demand = pressure.Update(PressureSetpointMPa - (Boiler.SteamMPa + pressureNoiseMPa), RampMW / 100);
         double trim = oxygen.Update(OxygenSetpointPercent - Boiler.OxygenPercent);
         // 加燃料前需有足夠送風，減風前先等燃料減少。
         double airDemand = Math.Max(demand, Fuel) * (1 + trim);
-        Fuel = Dynamics.Lag(Fuel, Math.Min(demand, Air / (1 + trim)), 1);
+        Fuel = Plc.Tripped ? 0 : Dynamics.Lag(Fuel, Math.Min(demand, Air / (1 + trim)), 1);
         Air = Dynamics.Lag(Air, airDemand, 1);
         double draft = furnace.Update(Boiler.FurnacePa - FurnaceSetpointPa, Air);
         double spray = temperature.Update(Boiler.TemperatureC - TemperatureSetpointC, 0.5);

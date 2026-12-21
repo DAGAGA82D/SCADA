@@ -13,7 +13,8 @@ public sealed class Turbine
         SteamKgS = 100 * ValvePercent / 82 * Math.Sqrt(Math.Max(0, steamMPa) / 10);
         // 滿載每公斤蒸汽約做功 1 MJ。併網時電網鎖定轉速。
         PowerMW = connected ? SteamKgS : 0;
+        double lossRpmPerSecond = SpeedRpm / 300 * Math.Clamp(1 - SteamKgS / 100, 0, 1);
         SpeedRpm = connected ? 3600 :
-            SpeedRpm + Dynamics.Dt * 3600 * (SteamKgS / 100) / (2 * 5);
+            SpeedRpm + Dynamics.Dt * (3600 * (SteamKgS / 100) / (2 * 5) - lossRpmPerSecond);
     }
 }
