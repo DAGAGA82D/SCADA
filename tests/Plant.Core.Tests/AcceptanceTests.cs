@@ -20,6 +20,8 @@ public class AcceptanceTests
             Assert.True(unit.Boiler.TemperatureC is > 510 and < 548);
             Assert.True(Math.Abs(unit.Boiler.FurnacePa) < 1000);
             Assert.True(unit.Boiler.OxygenPercent > 1.2);
+            Assert.False(unit.Plc.Tripped, $"第 {i} 步跳機：{unit.Plc.FirstOut}");
+            Assert.False(unit.Plc.Deviation, $"第 {i} 步出現水位偏差警報");
         }
     }
 }

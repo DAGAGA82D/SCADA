@@ -13,9 +13,20 @@ public static class Dynamics
     }
 }
 
-public sealed class PiController(double kp, double ki, double min, double max)
+public sealed class PiController
 {
+    readonly double kp, ki, min, max;
     public double Integral { get; private set; }
+
+    // 增益與上下限寫錯時，在建立時就報錯，而不是運轉中才出錯。
+    public PiController(double kp, double ki, double min, double max)
+    {
+        if (!double.IsFinite(kp) || !double.IsFinite(ki) || !double.IsFinite(min) || !double.IsFinite(max))
+            throw new ArgumentException("PI 參數必須為有限值。");
+        if (min > max)
+            throw new ArgumentException("PI 輸出下限不可大於上限。");
+        (this.kp, this.ki, this.min, this.max) = (kp, ki, min, max);
+    }
 
     public double Update(double error, double feedForward = 0)
     {

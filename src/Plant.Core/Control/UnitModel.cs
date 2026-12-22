@@ -19,6 +19,11 @@ public sealed class UnitModel
     public double Fuel { get; private set; } = 1;
     public double Air { get; private set; } = 1;
 
+    // 執行機構偏差：閥門或擋板的實際動作與控制輸出不同，用來測試 PI 能否修正持續干擾。
+    // 噴水與引風為加上的偏差量，送風為實際值與指令的比例（皆以滿載值為 1）。
+    public double SprayBias, DraftBias;
+    public double AirScale = 1;
+
     // 模擬用 PI 增益、輸出下限、上限
     readonly PiController level = new(0.6, 0.012, 0, 125);
     readonly PiController feed = new(0.4, 0.15, 0, 125);
@@ -26,7 +31,8 @@ public sealed class UnitModel
     // 含氧量 ≈ 21 − 18.5 × 燃料 ÷ 送風。設定範圍 1.5 到 5.0 % 需要送風修正 −5.1 % 到 +15.6 %，上下限再留一點餘裕。
     readonly PiController oxygen = new(0.02, 0.003, -0.06, 0.17);
     readonly PiController temperature = new(0.02, 0.001, 0, 1);
-    readonly PiController furnace = new(0.0004, 0.0001, 0, 1.4);
+    // 引風上限需大於最高送風量：汽壓需求上限 1.25 × 含氧修正上限 1.17 ≈ 1.46。
+    readonly PiController furnace = new(0.0004, 0.0001, 0, 1.5);
     readonly PiController load = new(0.3, 0.2, 0, 100);
 
     // 允許範圍依點位表，單位為工程值。超出範圍或無效數字（NaN 的比較結果一律為 false）都拒絕，設定值不變。
@@ -69,6 +75,10 @@ public sealed class UnitModel
 
     public void Step(double heatingValue = 1, double levelNoiseMm = 0, double pressureNoiseMPa = 0)
     {
+        // 熱值是模型輸入而不是量測值；無效代表程式有錯，立即報錯。
+        // 量測雜訊則可以是無效值，用來模擬傳送器故障，由控制器判斷並跳機。
+        if (!double.IsFinite(heatingValue) || heatingValue <= 0)
+            throw new ArgumentOutOfRangeException(nameof(heatingValue));
         Plc.SteamMPa = Boiler.SteamMPa + pressureNoiseMPa;
         Plc.Scan(Boiler.LevelMm + levelNoiseMm, Boiler.FurnacePa, Turbine.SpeedRpm);
         const double limit = 3.0 / 60 * Dynamics.Dt;
@@ -91,7 +101,7 @@ public sealed class UnitModel
         Air = Dynamics.Lag(Air, airDemand, 1);
         double draft = furnace.Update(Boiler.FurnacePa - FurnaceSetpointPa, Air);
         double spray = temperature.Update(Boiler.TemperatureC - TemperatureSetpointC, 0.5);
-        Boiler.Step(Turbine.SteamKgS, FeedKgS, Fuel, Air, draft, spray, heatingValue);
+        Boiler.Step(Turbine.SteamKgS, FeedKgS, Fuel, Air * AirScale, draft + DraftBias, spray + SprayBias, heatingValue);
         Clock.Advance();
     }
 }

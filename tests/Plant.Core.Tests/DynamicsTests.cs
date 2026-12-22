@@ -21,6 +21,19 @@ public class DynamicsTests
         Assert.Equal(sign, pi.Integral, 8);
         Assert.Equal(sign, pi.Update(-sign), 8);
         Assert.Equal(sign * 0.9, pi.Integral, 8);
-        Assert.Equal(sign, new PiController(2, 1, -1, 1).Update(sign), 8);
+        // 比例項單獨就超過上限時，積分不能再往外累加，也不能被拉回。
+        var saturated = new PiController(2, 1, -1, 1);
+        Assert.Equal(sign, saturated.Update(sign), 8);
+        Assert.Equal(0, saturated.Integral);
+    }
+
+    // 參數錯誤要在建立時就發現，而不是運轉中才出錯。
+    [Theory]
+    [InlineData(1, 1, 1, -1)]
+    [InlineData(double.NaN, 1, -1, 1)]
+    [InlineData(1, double.PositiveInfinity, -1, 1)]
+    public void RejectsInvalidSettings(double kp, double ki, double min, double max)
+    {
+        Assert.Throws<ArgumentException>(() => new PiController(kp, ki, min, max));
     }
 }

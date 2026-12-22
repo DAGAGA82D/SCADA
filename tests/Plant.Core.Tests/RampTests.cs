@@ -39,15 +39,19 @@ public class RampTests
     public void DisturbancesHaveExpectedSize()
     {
         var sim = new Simulation();
-        double heat = 0, levelMm = 0, pressureMPa = 0;
+        double heat = 0, levelMm = 0, pressureMPa = 0, heatStep = 0, previous = 1;
         for (int i = 0; i < 18000; i++)
         {
             sim.Tick();
             heat = Math.Max(heat, Math.Abs(sim.HeatRatio - 1));
+            heatStep = Math.Max(heatStep, Math.Abs(sim.HeatRatio - previous));
+            previous = sim.HeatRatio;
             levelMm = Math.Max(levelMm, Math.Abs(sim.LevelMm - sim.Unit.Boiler.LevelMm));
             pressureMPa = Math.Max(pressureMPa, Math.Abs(sim.PressureMPa - sim.Unit.Boiler.SteamMPa));
         }
         Assert.InRange(heat, 0.002, 0.02);
+        // 每步最多走完差距的 1 − e^(−0.1/5)；差距最大為 ±2% 兩端之差 0.04。
+        Assert.True(heatStep <= 0.04 * (1 - Math.Exp(-0.1 / 5)), $"熱值單步變化 {heatStep}");
         Assert.InRange(levelMm, 0.9, 1.0);
         Assert.InRange(pressureMPa, 0.0045, 0.005);
     }

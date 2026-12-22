@@ -22,17 +22,18 @@ public class LoopTests
         Assert.Equal(2.5, unit.Boiler.OxygenPercent, 1);
     }
 
-    // 每步多算一次「執行機構有偏差」的鍋爐，等於持續干擾。
+    // 執行機構的實際動作與指令不同，等於持續干擾。
     // 沒有 PI 修正時偏差不會消失，因此能證明迴路真的有作用。
-    // 噴水偏多 0.5、引風偏多 0.02、送風偏少 3%（皆以滿載值為 1）。
+    // 噴水偏多 0.3、引風偏多 0.02、送風偏少 3%（皆以滿載值為 1）。
+    // 不修正時的偏差：汽溫 −40 × 0.3 = −12 °C，爐壓 −2000 × 0.02 = −40 Pa，含氧 2.5 → 1.93 %。
     [Theory]
-    [InlineData("汽溫", 0.5, 0, 1, 2, 0.5)]
-    [InlineData("爐壓", 0, 0.02, 1, 10, 3)]
+    [InlineData("汽溫", 0.3, 0, 1, 2, 0.5)]
+    [InlineData("爐壓", 0, 0.02, 1, 5, 3)]
     [InlineData("含氧", 0, 0, 0.97, 0.1, 0.05)]
     public void PiRemovesPersistentDisturbance(string loop, double extraSpray, double extraDraft,
         double airFactor, double minimumPeak, double tolerance)
     {
-        var unit = new UnitModel();
+        var unit = new UnitModel { SprayBias = extraSpray, DraftBias = extraDraft, AirScale = airFactor };
         double Error() => loop switch
         {
             "汽溫" => unit.Boiler.TemperatureC - 540,
@@ -43,9 +44,6 @@ public class LoopTests
         for (int i = 0; i < 6000; i++)
         {
             unit.Step();
-            double air = unit.Air * airFactor;
-            unit.Boiler.Step(unit.Turbine.SteamKgS, unit.FeedKgS, unit.Fuel, air,
-                air + extraDraft, 0.5 + extraSpray);
             peak = Math.Max(peak, Math.Abs(Error()));
         }
         Assert.True(peak > minimumPeak, $"{loop}的擾動太小，峰值只有 {peak}");
@@ -68,6 +66,47 @@ public class LoopTests
         }
         Assert.Equal(-Math.Sign(pressureErrorMPa), Math.Sign(unit.Fuel - 1));
         Assert.True(largestExcess > 0.03, $"風量最多只領先 {largestExcess}");
+    }
+
+    // 汽壓迴路有負載前饋：降載時燃料跟著目標負載減少，不必等汽壓升高才修正。
+    // 沒有前饋時偏差約 0.25 MPa，有前饋約 0.08 MPa；標準取 T02 上限 0.3 MPa 的一半。
+    // 爐壓迴路有送風量前饋：送風減少時引風同步減少，爐壓幾乎不動；沒有前饋時偏差上千 Pa。
+    [Fact]
+    public void FeedForwardHoldsPressureAndDraftDuringRamp()
+    {
+        var unit = new UnitModel();
+        Assert.True(unit.SetLoad(70));
+        double pressure = 0, furnace = 0;
+        for (int i = 0; i < 9000; i++)
+        {
+            unit.Step();
+            pressure = Math.Max(pressure, Math.Abs(unit.Boiler.SteamMPa - 10));
+            furnace = Math.Max(furnace, Math.Abs(unit.Boiler.FurnacePa + 50));
+        }
+        Assert.True(pressure < 0.15, $"汽壓最大偏差 {pressure}");
+        Assert.True(furnace < 50, $"爐壓最大偏差 {furnace}");
+    }
+
+    // 燃氣熱值只有 82% 且含氧量設 5.0 % 時，燃料與送風都接近上限，
+    // 引風機仍要有足夠的調整空間把爐壓拉回 −50 Pa。
+    [Fact]
+    public void DraftFanCoversHighestAirFlow()
+    {
+        var unit = new UnitModel();
+        Assert.True(unit.SetOxygen(5.0));
+        for (int i = 0; i < 12000; i++) unit.Step(heatingValue: 0.82);
+        Assert.True(unit.Air > 1.4, $"送風 {unit.Air}，未測到高送風量");
+        Assert.Equal(-50, unit.Boiler.FurnacePa, 0);
+    }
+
+    // 熱值是模型輸入而不是量測值，無效代表程式有錯，要立即報錯而不是算出 NaN。
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(0)]
+    public void RejectsInvalidHeatingValue(double heatingValue)
+    {
+        var unit = new UnitModel();
+        Assert.Throws<ArgumentOutOfRangeException>(() => unit.Step(heatingValue: heatingValue));
     }
 
     // 有蒸汽流量前饋時，給水跟著蒸汽變化，不必等水位偏離才修正。
