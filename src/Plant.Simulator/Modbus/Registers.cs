@@ -39,7 +39,7 @@ public sealed class Registers
         var p = scenario.Sim.Unit.Plc;
         return station switch
         {
-            1 => [p.Tripped, p.Flame && !p.Tripped, p.ForcedFan, p.InducedFan, !p.PumpAFailed, p.PumpB],
+            1 => [p.Tripped, p.Flame && !p.Tripped, p.ForcedFan, p.InducedFan, p.PumpA, p.PumpB],
             2 => [p.Tripped, true, p.BackupOil],
             _ => [!p.Tripped, p.GeneratorFault]
         };
@@ -58,6 +58,7 @@ public sealed class Registers
         if (count == 0) return Error(3);
         lock (scenario)
         {
+            if (station == 3 && scenario.ElectricalOffline) return Error(11);
             if (fc == 16)
             {
                 if (start != 100 || count != 3 || request[5] != 6) return Error(2);

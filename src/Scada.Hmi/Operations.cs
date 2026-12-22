@@ -1,0 +1,263 @@
+﻿using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Shared;
+
+namespace Scada.Hmi;
+
+public partial class MainWindow
+{
+    readonly HttpClient api = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+    {
+        BaseAddress = new Uri("http://127.0.0.1:15030/api/"),
+        Timeout = TimeSpan.FromSeconds(3)
+    };
+    LoginResult? session;
+    Snapshot? latest;
+    bool busy;
+    bool CanOperate => session?.Role is "Operator" or "Supervisor";
+    string TagName => (string)((ComboBoxItem)Target.SelectedItem).Tag;
+    bool IsPump => TagName.StartsWith("BFP-");
+    static string RoleName(string role) => role switch
+    {
+        "Supervisor" => "值班主管", "Operator" => "操作員",
+        "Engineer" => "工程師", "Observer" => "觀察員", _ => role
+    };
+
+    void Page(FrameworkElement page)
+    {
+        string selected = page == Home ? "home" : page == AlarmPage ? "alarm" :
+            page == AuditPage ? "audit" : page == ControlPage ? "control" : "";
+        foreach (Button item in Navigation.Children)
+        {
+            if (item.Tag.ToString() == selected) item.Background = System.Windows.Media.Brushes.LightSteelBlue;
+            else item.ClearValue(BackgroundProperty);
+        }
+        foreach (var view in new FrameworkElement[] { Home, Access, AlarmPage, AuditPage, ControlPage })
+            view.Visibility = view == page ? Visibility.Visible : Visibility.Collapsed;
+        Password.Clear();
+        Feedback.Text = "";
+        Desired.Clear();
+        Pump.SelectedIndex = -1;
+        UpdateControls();
+    }
+
+    async void Navigate(object sender, RoutedEventArgs e)
+    {
+        switch (((Button)sender).Tag)
+        {
+            case "home": Page(Home); break;
+            case "alarm": Page(AlarmPage); break;
+            case "control" when CanOperate: Page(ControlPage); break;
+            case "audit" when AuditButton.IsEnabled:
+                Page(AuditPage);
+                AuditGrid.ItemsSource = null;
+                await Execute(async () =>
+                {
+                    using var response = await Request("audit");
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        Feedback.Text = "請重新確認稽核權限或登入狀態。";
+                        return;
+                    }
+                    var items = await response.Content.ReadFromJsonAsync<AuditItem[]>();
+                    AuditGrid.ItemsSource = items?.Select(a => new
+                    {
+                        Time = Taiwan(a.Timestamp), a.Username, Role = RoleName(a.Role), a.Action, a.Result
+                    });
+                });
+                break;
+            case "limits" when session?.Role == "Engineer" && !busy:
+                new LimitsWindow(session.Token) { Owner = this }.ShowDialog();
+                break;
+            case "accounts" when session?.Role == "Engineer" && !busy:
+                var accounts = new AccountsWindow(session.Token) { Owner = this };
+                accounts.ShowDialog();
+                if (accounts.SessionRevoked)
+                {
+                    ClearSession();
+                    Feedback.Text = "登入狀態已失效，請重新登入。";
+                }
+                break;
+            case "trend": new TrendsWindow { Owner = this }.Show(); break;
+            case string number when int.TryParse(number, out var station):
+                new DetailsWindow(station) { Owner = this }.Show();
+                break;
+        }
+    }
+
+    async Task<HttpResponseMessage> Request(string endpoint, object? payload = null)
+    {
+        using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, endpoint);
+        if (session != null) request.Headers.Authorization = new("Bearer",session.Token);
+        if (payload != null) request.Content = JsonContent.Create(payload);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var response = await api.SendAsync(request, deadline.Token);
+        if (response.StatusCode == HttpStatusCode.Unauthorized && session != null) ClearSession();
+        return response;
+    }
+
+    async Task Execute(Func<Task> work)
+    {
+        if (busy) return;
+        busy = true;
+        SignIn.IsEnabled = LoginButton.IsEnabled = false;
+        UpdateControls();
+        Feedback.Text = "等待伺服器回應…";
+        try
+        {
+            await work();
+            if (Feedback.Text == "等待伺服器回應…") Feedback.Text = "";
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+            Feedback.Text = "結果未知，請查看回讀值與伺服器連線。未自動重送。";
+        }
+        finally
+        {
+            busy = false;
+            SignIn.IsEnabled = LoginButton.IsEnabled = true;
+            UpdateControls();
+        }
+    }
+
+    void ClearSession()
+    {
+        session = null;
+        AccountsButton.Visibility = Visibility.Collapsed;
+        Identity.Text = "訪客　唯讀";
+        LoginButton.Content = "登入";
+        ControlButton.IsEnabled = AuditButton.IsEnabled = false;
+        AuditGrid.ItemsSource = null;
+        Page(Home);
+    }
+
+    async void Account(object sender, RoutedEventArgs e)
+    {
+        if (session == null)
+        {
+            Page(Access);
+            Username.Focus();
+            return;
+        }
+        await Execute(async () =>
+        {
+            try
+            {
+                using var response = await Request("logout", new {});
+                Feedback.Text = response.IsSuccessStatusCode ? "已登出" : "本機已登出，伺服器未確認。";
+            }
+            finally
+            {
+                string result = Feedback.Text;
+                ClearSession();
+                Feedback.Text = result;
+            }
+        });
+    }
+
+    async void Login(object sender, RoutedEventArgs e)
+    {
+        var input = new LoginRequest(Username.Text.Trim(),Password.Password);
+        Password.Clear();
+        if (input.Username.Length == 0 || input.Password.Length == 0)
+        {
+            Feedback.Text = "請填寫帳號與密碼。";
+            return;
+        }
+        await Execute(async () =>
+        {
+            using var response = await Request("login",input);
+            if (!response.IsSuccessStatusCode)
+            {
+                Feedback.Text = "登入失敗，請確認帳號、密碼或稍後再試。";
+                return;
+            }
+            session = await response.Content.ReadFromJsonAsync<LoginResult>() ?? throw new InvalidOperationException();
+            Identity.Text = $"{input.Username}　{RoleName(session.Role)}";
+            LoginButton.Content = "登出";
+            ControlButton.IsEnabled = CanOperate;
+            AccountsButton.Visibility = session.Role == "Engineer" ? Visibility.Visible : Visibility.Collapsed;
+            AuditButton.IsEnabled = session.Role is "Supervisor" or "Engineer";
+            Page(Home);
+        });
+    }
+
+    Reading? Current()
+    {
+        if (latest == null || DateTimeOffset.UtcNow - latest.Timestamp >= TimeSpan.FromSeconds(2.8)) return null;
+        return latest.Readings.FirstOrDefault(r => r.Tag == TagName && r.Quality == Quality.Good && r.Value.HasValue);
+    }
+
+    void UpdateControls()
+    {
+        if (Target.SelectedIndex < 0) return;
+        var r = Current();
+        SendCommand.IsEnabled = CanOperate && !busy && r != null;
+        Readback.Text = r == null ? "回讀失效，無法操作" : IsPump ?
+            $"目前狀態　{Format(r.Value!.Value)}" : $"目前設定　{r.Value} {r.Unit}　　　範圍　{r.Min} 至 {r.Max} {r.Unit}";
+        UpdateAlarmActions();
+    }
+
+    string Format(double value) => IsPump ? value == 1 ? "運轉" : "停止" : value.ToString();
+
+    void TargetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        Desired.Visibility = IsPump ? Visibility.Collapsed : Visibility.Visible;
+        Pump.Visibility = IsPump ? Visibility.Visible : Visibility.Collapsed;
+        Desired.Clear();
+        Pump.SelectedIndex = -1;
+        Feedback.Text = "";
+        UpdateControls();
+    }
+
+    async void Submit(object sender, RoutedEventArgs e)
+    {
+        if (!CanOperate || busy || Current() is not { } r) return;
+        string? input = IsPump ? (Pump.SelectedItem as ComboBoxItem)?.Tag.ToString() : Desired.Text;
+        if (!double.TryParse(input,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.CurrentCulture,out var value)
+            || !double.IsFinite(value))
+        {
+            Feedback.Text = "請輸入有效數值或選擇泵浦動作。";
+            return;
+        }
+        string note = value < r.Min || value > r.Max ? "超出範圍，送出後將由伺服器拒絕並記錄。" : "確定送出此操作？";
+        var question = $"{Target.Text}\n目前　{Format(r.Value!.Value)} {r.Unit}　→　要求　{Format(value)} {r.Unit}\n\n{note}";
+        if (!ConfirmOperation(question)) return;
+        if (Current()?.Value != r.Value)
+        {
+            Feedback.Text = "目前值已變更或資料失效，請重新核對。";
+            return;
+        }
+        await Execute(async () =>
+        {
+            using var response = await Request("commands", new CommandRequest(r.Tag,value));
+            if (response.StatusCode == HttpStatusCode.Unauthorized) { Feedback.Text = "登入已失效。"; return; }
+            var result = await response.Content.ReadFromJsonAsync<CommandResult>();
+            Feedback.Text = result == null ? "結果未知，請查看回讀。" :
+                (result.Accepted ? "成功　" : "未完成　") + result.Message;
+        });
+    }
+
+    bool ConfirmOperation(string question)
+    {
+        var dialog = new Window { Title="確認機組操作", Owner=this, Width=470, SizeToContent=SizeToContent.Height,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner, ResizeMode=ResizeMode.NoResize };
+        var body = new StackPanel { Margin=new Thickness(24) };
+        body.Children.Add(new TextBlock { Text=question, FontSize=17, TextWrapping=TextWrapping.Wrap });
+        var buttons = new StackPanel { Orientation=Orientation.Horizontal, HorizontalAlignment=HorizontalAlignment.Right, Margin=new Thickness(0,24,0,0) };
+        var cancel = new Button { Content="取消", IsCancel=true, IsDefault=true, Width=100, Height=38 };
+        var send = new Button { Content="確認送出", Width=100, Margin=new Thickness(12,0,0,0) };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(send, "ConfirmSend");
+        send.Click += (_,_) => dialog.DialogResult=true;
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(send);
+        body.Children.Add(buttons);
+        dialog.Content=body;
+        dialog.Loaded += (_,_) => cancel.Focus();
+        return dialog.ShowDialog()==true;
+    }
+}

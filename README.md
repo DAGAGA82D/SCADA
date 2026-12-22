@@ -1,4 +1,15 @@
-﻿# 100 MW 燃氣機組 · M3 即時監控
+﻿# 100 MW 燃氣機組 · SCADA 中控室
+
+[操作手冊與系統架構](docs/DEMO.md) ｜ [Windows x64 展示包](output/SCADA-win-x64.zip) ｜ [三分鐘影片](output/SCADA-Demo.mp4)
+
+## M4 至 M6
+
+- 即時監看、站別明細、警報確認與擱置、歷史曲線及 CSV 匯出。
+- 五個控制設定值與兩台給水泵，送出前核對、伺服器權限及資料品質檢查、模擬控制器檢查與回讀。
+- 四種本機角色、帳號鎖定、工程師帳號管理與警報定值、SQLite 稽核。首次啟動後請保管並移走 `%LOCALAPPDATA%\ScadaDemo\accounts.txt` 的初始密碼。勿公開此檔。
+- 展示包和影片位於本機 output，Git 會忽略此目錄。影片為實機視窗擷取搭配繁中字幕，沒有旁白。安裝包只含本機教學模擬程式，不供實廠使用。
+
+## 從原始碼啟動
 
 在 Windows 的專案根目錄開啟 PowerShell。需要 .NET 10 SDK，首次建置會還原 NuGet 套件。
 
@@ -16,7 +27,7 @@
 
 ## 資料流與查詢
 
-模擬器在 127.0.0.1:15020 提供 Modbus TCP。SCADA 每秒讀取 41 個點位與 4 個擴充值，透過 SignalR 的 /live 推送至唯讀 WPF 總覽。資料庫使用 UTC，畫面顯示台灣時間。伺服器只監聽 127.0.0.1:15030，沒有登入機制，僅用於本機展示。
+模擬器在 127.0.0.1:15020 提供 Modbus TCP。SCADA 每秒讀取 41 個點位與 4 個擴充值，透過 SignalR 的 /live 推送至WPF 總覽。資料庫使用 UTC，畫面顯示台灣時間。伺服器只監聽 127.0.0.1:15030，訪客唯讀，僅用於本機展示。
 
 - [即時資料](http://127.0.0.1:15030/api/latest) 的 quality 為 0 表示正常、1 表示失效、2 表示超出量程。三秒沒有新樣本時 API 回傳 503。
 - [有效功率歷史](http://127.0.0.1:15030/api/history/JT-301?minutes=30&limit=2000) 可替換為其他[點位](docs/reference/tags.md)，支援 1–1440 分鐘、1–10000 筆，依時間遞增。
@@ -28,9 +39,11 @@
 dotnet build
 dotnet test --no-build
 .\tests\Test-M3.ps1
+.\tests\Test-Scenarios.ps1
+.\tests\Test-Operator.ps1
 ```
 
-最後一項需 Windows 桌面且先關閉現有示範。它會建立暫存資料庫，開啟兩個視窗，測試 T04、重置、斷線重連與歷史查詢。詳細範圍見 [M3 計畫](docs/plan/M3-monitoring.md)。
+三個腳本均需 Windows 桌面，先關閉現有示範並逐一執行。依序驗證總覽與歷史、故障與斷線、登入與指令稽核。詳細範圍見 [M3 計畫](docs/plan/M3-monitoring.md)。
 
 ## M2 獨立模擬器與教官站
 
@@ -56,7 +69,7 @@ dotnet run --project src/Plant.Station
 
 [保護表](docs/reference/trip-matrix.md) · [命令與點位](docs/reference/tags.md) · [M2 計畫](docs/plan/M2-virtual-plc.md)
 
-僅限本機教學。三站共用 127.0.0.1 的 TCP 15020，無身分驗證，本機其他程式也能操作模擬器。操作站以 FluentModbus 連線，伺服器自行實作 FC02、FC04 和限命令區的 FC16。B、C 水位共用同一量測值。油壓、燃氣壓力、振動與部分電氣量使用額定值或簡化估算。重置會建立新的滿載模型，不模擬重新併網。完整警報管理與操作權限留待後續階段。
+僅限本機教學。三站共用 127.0.0.1 的 TCP 15020，無身分驗證，本機其他程式也能操作模擬器。操作站以 FluentModbus 連線，伺服器自行實作 FC02、FC04 和限命令區的 FC16。B、C 水位共用同一量測值。油壓、燃氣壓力、振動與部分電氣量使用額定值或簡化估算。重置會建立新的滿載模型，不模擬重新併網。
 
 ## M1 離線 CSV
 在專案根目錄使用 .NET 10 SDK，或用 Visual Studio 開啟 SCADA.slnx。主控台以快轉方式計算，不需網路連線或實體控制器。

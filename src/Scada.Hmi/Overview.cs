@@ -26,6 +26,7 @@ public class Overview : INotifyPropertyChanged
         "失去火焰", "送風機停止", "引風機停止", "燃氣低壓", "汽機超速", "冷凝器高壓", "油壓過低",
         "振動過大", "發電機保護", "手動燃料跳脫", "手動汽機跳脫", "斷路器意外開啟", "量測失效", "手動斷路器跳脫"];
     readonly Dictionary<string, Reading> current = new();
+    Dictionary<string, decimal> limits = new();
     readonly Dictionary<string, double> lastGood = new();
     readonly Queue<(DateTimeOffset time, double?[] values)> history = new();
     DateTimeOffset? timestamp;
@@ -37,6 +38,7 @@ public class Overview : INotifyPropertyChanged
     {
         if (DateTimeOffset.UtcNow - data.Timestamp >= TimeSpan.FromSeconds(3)) return;
         current.Clear();
+        limits = data.Limits;
         timestamp = data.Timestamp;
         stale = false;
         foreach (var r in data.Readings)
@@ -68,6 +70,11 @@ public class Overview : INotifyPropertyChanged
         var text = value?.ToString(format) ?? "—";
         if (value.HasValue && tag == "XS-301") text = value == 1 ? "合閘" : "開啟";
         if (value.HasValue && tag.StartsWith("LOP")) text = value == 1 ? "運轉" : "停止";
+        bool hasLow = limits.TryGetValue(tag + ".L", out var low);
+        bool hasHigh = limits.TryGetValue(tag + ".H", out var high);
+        if (hasLow && hasHigh) hint = low == -high ? $"±{high}" : $"{low}–{high}";
+        else if (hasLow) hint = $"> {low}";
+        else if (hasHigh) hint = $"< {high}";
         return new Row(tag,name,r?.Unit ?? "",text,problem,hint);
     }
 

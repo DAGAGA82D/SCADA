@@ -1,0 +1,182 @@
+﻿using System.Net;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Scada.Server.Access;
+using Scada.Server.Alarms;
+using Scada.Server.Operations;
+using Shared;
+
+namespace Scada.Server.Tests;
+
+public sealed class OperationsTests : IDisposable
+{
+    readonly string folder = Directory.CreateTempSubdirectory().FullName;
+    public void Dispose() => Directory.Delete(folder, true);
+    LoginRequest Account(string role)
+    {
+        var line = File.ReadLines(Path.Combine(folder, "accounts.txt")).Single(l => l.StartsWith(role + "\t"));
+        return new(role, line.Split('\t')[1]);
+    }
+
+    sealed class TestClock : TimeProvider
+    {
+        public DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void FiveFailuresLockAccountForFifteenMinutesAcrossRestarts()
+    {
+        var clock = new TestClock();
+        var sessions = new Sessions(folder, clock);
+        var account = Account("Operator");
+        for (int i = 0; i < 5; i++)
+            Assert.Null(sessions.Login(account with { Password = "wrong" }));
+        File.Delete(Path.Combine(folder, "accounts.txt"));
+        sessions = new Sessions(folder, clock);
+        clock.Now = clock.Now.AddMinutes(15).AddSeconds(-1);
+        Assert.Null(sessions.Login(account));
+        clock.Now = clock.Now.AddSeconds(1);
+        var login = Assert.IsType<LoginResult>(sessions.Login(account));
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + login.Token;
+        Assert.Equal("Operator", sessions.Role(context));
+        clock.Now = clock.Now.AddHours(8);
+        Assert.Null(sessions.Role(context));
+        Assert.DoesNotContain(sessions.Recent(), row => row.ToString().Contains(account.Password));
+    }
+
+    [Fact]
+    public async Task T10_T12_RejectAndAudit()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddOperations(folder);
+        builder.Services.AddSingleton(new AlarmEngine(folder));
+        var state = new LiveState();
+        builder.Services.AddSingleton(state);
+        await using var app = builder.Build();
+        app.MapOperations();
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        async Task SignIn(string role)
+        {
+            var response = await client.PostAsJsonAsync("/api/login", Account(role));
+            var login = await response.Content.ReadFromJsonAsync<LoginResult>();
+            client.DefaultRequestHeaders.Authorization = new("Bearer", login!.Token);
+        }
+        async Task<HttpStatusCode> Command(double value) =>
+            (await client.PostAsJsonAsync("/api/commands", new CommandRequest("JIC-301.SP", value))).StatusCode;
+        Assert.Equal(HttpStatusCode.Unauthorized, await Command(70));
+        await SignIn("Observer");
+        Assert.Equal(HttpStatusCode.Forbidden, await Command(70));
+        await SignIn("Operator");
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/audit")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, await Command(70));
+        state.Latest = new(DateTimeOffset.UtcNow, [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]);
+        Assert.Equal(HttpStatusCode.BadRequest, await Command(1110));
+        Assert.Equal(100, state.Latest.Readings[0].Value);
+        await SignIn("Supervisor");
+        var rows = await client.GetFromJsonAsync<AuditItem[]>("/api/audit");
+        Assert.Contains(rows!, r => r.Role == "Observer" && r.Result.StartsWith("403"));
+        Assert.Contains(rows!, r => r.Role == "Operator" && r.Result.StartsWith("400") && r.Action.Contains("1110"));
+        await client.PostAsync("/api/logout", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, await Command(70));
+    }
+
+    [Fact]
+    public async Task OnlyEngineerCanManageAccountsAndAllOldTokensAreRevoked()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddOperations(folder);
+        var account = Account("Operator"); // 啟動時已初始化
+        builder.Services.AddSingleton(new AlarmEngine(folder));
+        builder.Services.AddSingleton(new LiveState());
+        await using var app = builder.Build();
+        app.MapOperations();
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var sessions = app.Services.GetRequiredService<Sessions>();
+        DefaultHttpContext SignIn(LoginRequest request)
+        {
+            var context = new DefaultHttpContext();
+            var result = Assert.IsType<LoginResult>(sessions.Login(request));
+            context.Request.Headers.Authorization = "Bearer " + result.Token;
+            client.DefaultRequestHeaders.Authorization = new("Bearer", result.Token);
+            return context;
+        }
+
+        const string reset = "/api/accounts/Operator/reset";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsync(reset, null)).StatusCode);
+        var first = SignIn(account);
+        var second = SignIn(account);
+        SignIn(Account("Supervisor"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(reset, null)).StatusCode);
+        Assert.Equal("Operator", sessions.Role(first));
+        for (int i = 0; i < 5; i++) sessions.Login(account with { Password = "" });
+        Assert.Null(sessions.Login(account));
+        SignIn(Account("Engineer"));
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PostAsync("/api/accounts/Operator/unlock", null)).StatusCode);
+        Assert.Null(sessions.Role(first));
+        Assert.Null(sessions.Role(second));
+        var unlocked = SignIn(account);
+        var engineer = SignIn(Account("Engineer"));
+        var response = await client.PostAsync(reset, null);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var password = Assert.IsType<string>(await response.Content.ReadFromJsonAsync<string>());
+        Assert.Null(sessions.Role(unlocked));
+        Assert.Null(sessions.Login(account));
+        Assert.NotNull(sessions.Login(account with { Password = password }));
+        Assert.Equal(account, Account("Operator"));
+        Assert.Contains(sessions.Recent(), a => a.Role == "Engineer" && a.Action.Contains("重設密碼") && a.Action.Contains("Operator"));
+        Assert.DoesNotContain(sessions.Recent(), a => a.ToString().Contains(password));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/accounts/Engineer/reset", null)).StatusCode);
+        Assert.Null(sessions.Role(engineer));
+    }
+
+    [Fact]
+    public async Task ReadbackMustAgreeWithRequest()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var commands = new CommandService(((IPEndPoint)listener.LocalEndpoint).Port);
+        var alarms = new AlarmEngine(folder);
+        var sessions = new Sessions(folder);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
+        var state = new LiveState();
+        foreach (bool match in new[] { true, false })
+        {
+            state.Latest = new(DateTimeOffset.UtcNow, [new("LIC-101.SP", 1, 0, "mm", Quality.Good, -50, 50)]);
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var task = Task.Run(() => commands.Execute(context, new("LIC-101.SP", -12.5), sessions, state, alarms));
+            using var client = await listener.AcceptTcpClientAsync(stop.Token);
+            using var stream = client.GetStream();
+            var write = new byte[19];
+            await stream.ReadExactlyAsync(write, stop.Token);
+            Assert.Equal(new byte[] {1,16,0,100,0,3,6}, write[6..13]);
+            Assert.Equal(new byte[] {0,20,255,131}, write[15..]);
+            write[5] = 6;
+            await stream.WriteAsync(write[..12], stop.Token);
+            byte[] read = new byte[12];
+            await stream.ReadExactlyAsync(read, stop.Token);
+            read[5] = 9;
+            byte[] result = [..read[..8],6,write[13],write[14],0,0,0,0];
+            await stream.WriteAsync(result, stop.Token);
+            await stream.ReadExactlyAsync(read, stop.Token);
+            Assert.Equal(new byte[] {1,4,0,20,0,1}, read[6..]);
+            read[5] = 5;
+            byte[] response = [..read[..8],2,255,(byte)(match ? 131 : 130)];
+            await stream.WriteAsync(response, stop.Token);
+            var (status, reply) = await task;
+            Assert.Equal(match ? 200 : 409, status);
+            Assert.Equal(match, reply.Accepted);
+        }
+    }
+}

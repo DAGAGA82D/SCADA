@@ -6,7 +6,7 @@ using Shared;
 
 namespace Scada.Server.Access;
 
-public sealed class LiveWorker(Collector collector, LiveState state, History history,
+public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEngine alarms, LiveState state, History history,
     IHubContext<LiveHub> hub, ILogger<LiveWorker> log) : BackgroundService
 {
     // 磁碟忙碌時最多暫存一分鐘。寫入端不佔用採集迴圈。
@@ -20,8 +20,13 @@ public sealed class LiveWorker(Collector collector, LiveState state, History his
         {
             do
             {
-                var sample = new Snapshot(DateTimeOffset.UtcNow, collector.Read());
+                var sample = new Snapshot(DateTimeOffset.UtcNow, collector.Read())
+                {
+                    Limits = alarms.Settings().ToDictionary(x => x.Key, x => x.Value)
+                };
                 state.Latest = sample;
+                try { alarms.Update(sample with { Readings = [..sample.Readings, ..collector.Counters] }); }
+                catch (Exception error) { log.LogError(error, "警報更新失敗"); }
                 if (!pending.Writer.TryWrite(sample))
                     log.LogWarning("歷史佇列已滿，略過 {Time}", sample.Timestamp);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);

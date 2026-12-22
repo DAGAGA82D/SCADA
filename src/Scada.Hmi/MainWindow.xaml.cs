@@ -17,13 +17,16 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model;
-        hub.On<Snapshot>("Snapshot", data => Dispatcher.InvokeAsync(() => model.Receive(data)).Task);
-        watchdog.Tick += (_, _) => model.CheckAge();
+        Target.SelectedIndex = 0;
+        Loaded += MonitorAlarms;
+        hub.On<Snapshot>("Snapshot", data => Dispatcher.InvokeAsync(() => { latest = data; model.Receive(data); UpdateControls(); }).Task);
+        watchdog.Tick += (_, _) => { model.CheckAge(); UpdateControls(); };
         Loaded += Connect;
         Closed += async (_, _) =>
         {
             watchdog.Stop();
             stop.Cancel();
+            api.Dispose();
             await hub.DisposeAsync();
         };
     }

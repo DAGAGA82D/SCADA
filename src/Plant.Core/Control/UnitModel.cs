@@ -81,7 +81,7 @@ public sealed class UnitModel
         // 三元素給水：蒸汽流量預估需求，水位偏差修正，再追蹤實際給水。
         double required = level.Update(LevelSetpointMm - Plc.Median, Turbine.SteamKgS);
         double pump = feed.Update(required - FeedKgS, required);
-        FeedKgS = Plc.PumpAFailed && !Plc.PumpB ? 0 : Dynamics.Lag(FeedKgS, pump, 1);
+        FeedKgS = !Plc.PumpA && !Plc.PumpB ? 0 : Dynamics.Lag(FeedKgS, pump, 1);
 
         double demand = pressure.Update(PressureSetpointMPa - Plc.ValidSteamMPa, RampMW / 100);
         double trim = oxygen.Update(OxygenSetpointPercent - Boiler.OxygenPercent);

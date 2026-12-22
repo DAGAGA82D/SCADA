@@ -16,10 +16,34 @@
    <Setter Property="Padding" Value="18,10"/>
    <Setter Property="CornerRadius" Value="4"/>
   </Style>
+  <Style TargetType="Button">
+   <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Padding" Value="18,7"/>
+   <Setter Property="Margin" Value="3,0"/><Setter Property="Background" Value="#EBF0F3"/>
+   <Setter Property="BorderBrush" Value="#CAD4DA"/><Setter Property="Foreground" Value="#1F3545"/>
+   <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+  <Style TargetType="DataGrid">
+   <Setter Property="IsReadOnly" Value="True"/><Setter Property="AutoGenerateColumns" Value="False"/>
+   <Setter Property="SelectionMode" Value="Single"/><Setter Property="HeadersVisibility" Value="Column"/>
+   <Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="#F7F9FA"/>
+   <Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="#D7DFE3"/>
+   <Setter Property="MinRowHeight" Value="44"/><Setter Property="ColumnHeaderHeight" Value="40"/>
+   <Setter Property="AlternatingRowBackground" Value="#F2F6F7"/>
+  </Style>
+  <Style TargetType="DataGridCell">
+   <Style.Resources>
+    <Style TargetType="TextBlock">
+     <Setter Property="TextWrapping" Value="Wrap"/>
+     <Setter Property="Margin" Value="5"/>
+     <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+   </Style.Resources>
+   <Setter Property="Padding" Value="6"/>
+  </Style>
  </Window.Resources>
  <Viewbox Stretch="Uniform">
-  <DockPanel Width="1188" Height="732">
-   <Border DockPanel.Dock="Top" Background="#263540" Padding="26,0" Height="70">
+  <DockPanel Width="1188" Height="804">
+   <Border DockPanel.Dock="Top" Background="#263540" Padding="26,0" Height="60">
     <DockPanel TextElement.Foreground="White">
      <TextBlock DockPanel.Dock="Right" FontFamily="Consolas" FontSize="19" Text="{Binding Updated}"/>
      <TextBlock DockPanel.Dock="Right" Text="臺灣時間   /   最後更新　" Foreground="#BAC7D0" FontSize="14"/>
@@ -29,13 +53,39 @@
      <TextBlock Text="{Binding Output}" FontSize="19" Margin="22,0,0,0" FontFamily="Consolas"/>
     </DockPanel>
    </Border>
-   <Border DockPanel.Dock="Bottom" Height="42" Background="#D9E0E5" Padding="26,0">
+   <Border DockPanel.Dock="Top" Height="52" Background="#FAFBFC" Padding="16,0">
     <DockPanel>
-     <TextBlock DockPanel.Dock="Right" Text="本機模擬    /    唯讀監看" Foreground="#415461"/>
-     <TextBlock Text="{Binding Status}" FontWeight="Bold"/>
+     <Button x:Name="LoginButton" Content="登入" Click="Account" DockPanel.Dock="Right"/>
+     <TextBlock x:Name="Identity" MaxWidth="330" TextTrimming="CharacterEllipsis" DockPanel.Dock="Right" Margin="8,0,12,0" Text="訪客　唯讀"/>
+     <StackPanel x:Name="Navigation" Orientation="Horizontal">
+      <Button Background="#CDDAE4" Content="總覽" Click="Navigate" Tag="home"/>
+      <Button Content="鍋爐" Click="Navigate" Tag="1"/>
+      <Button Content="汽機" Click="Navigate" Tag="2"/>
+      <Button Content="電氣" Click="Navigate" Tag="3"/>
+      <Button Content="趨勢" Click="Navigate" Tag="trend"/>
+      <Button Content="警報" Click="Navigate" Tag="alarm"/>
+      <Button Content="操作" Click="Navigate" Tag="control" x:Name="ControlButton" IsEnabled="False"/>
+      <Button Content="稽核" Click="Navigate" Tag="audit" x:Name="AuditButton" IsEnabled="False"/>
+      <Button Content="帳號" Click="Navigate" Tag="accounts" x:Name="AccountsButton" Visibility="Collapsed"/>
+      <Button Content="定值" Click="Navigate" Tag="limits" Visibility="{Binding Visibility, ElementName=AccountsButton}"/>
+     </StackPanel>
     </DockPanel>
    </Border>
-   <Grid Margin="12,8">
+   <Border DockPanel.Dock="Bottom" Height="36" Background="#D9E0E5" Padding="26,0">
+    <DockPanel>
+     <TextBlock DockPanel.Dock="Right" Text="本機模擬   /   01" Foreground="#415461"/>
+     <TextBlock Text="{Binding Status}" FontWeight="Bold"/>
+     <TextBlock x:Name="Feedback" Margin="22,0,0,0" Foreground="#7E301E" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+   </Border>
+   <Border DockPanel.Dock="Bottom" Height="46" Background="White" Padding="18,0">
+    <DockPanel>
+     <Button x:Name="AlarmCount" Click="Navigate" Tag="alarm" Content="警報載入中"/>
+     <TextBlock x:Name="Ticker" Margin="12,0" TextTrimming="CharacterEllipsis"/>
+    </DockPanel>
+   </Border>
+   <Grid>
+   <Grid x:Name="Home" Margin="12,8">
     <Grid.RowDefinitions><RowDefinition Height="408"/><RowDefinition/></Grid.RowDefinitions>
     <ItemsControl ItemsSource="{Binding Panels}">
      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -134,6 +184,95 @@
       </StackPanel>
      </Border>
     </Grid>
+   </Grid>
+   <Border Style="{StaticResource Block}" x:Name="Access" Visibility="Collapsed" Width="470" Height="396">
+    <StackPanel Margin="26">
+     <TextBlock Text="值班登入" FontSize="24" FontWeight="Bold"/>
+     <TextBlock Margin="0,8,0,16" Text="依帳號角色開放警報、操作及稽核權限。"/>
+     <TextBlock Text="帳號"/>
+     <TextBox x:Name="Username" Padding="8" Margin="0,6,0,14" MaxLength="64"/>
+     <TextBlock Text="密碼"/>
+     <PasswordBox x:Name="Password" Padding="8" Margin="0,6,0,18" MaxLength="256"/>
+     <Button x:Name="SignIn" Content="確認登入" IsDefault="True" Click="Login"/>
+     <TextBlock Text="離開操作站前請登出。" Foreground="#5F7280" Margin="3,12"/>
+    </StackPanel>
+   </Border>
+   <Border Style="{StaticResource Block}" x:Name="AlarmPage" Visibility="Collapsed">
+    <DockPanel Margin="12">
+     <DockPanel DockPanel.Dock="Top" Height="56">
+      <TextBlock Style="{StaticResource Title}" Text="警報管理"/>
+      <TextBlock Margin="28,0" Text="{Binding Cause,StringFormat='首出原因　{0}'}"/>
+     </DockPanel>
+     <DockPanel DockPanel.Dock="Bottom" Height="66">
+      <Button DockPanel.Dock="Right" Content="擱置" Click="AlarmAction" Tag="shelve" x:Name="Shelve" IsEnabled="False"/>
+      <ComboBox x:Name="Duration" DockPanel.Dock="Right" VerticalAlignment="Center" SelectedIndex="0" Width="120" Padding="8">
+       <ComboBoxItem Tag="15">15 分鐘</ComboBoxItem><ComboBoxItem Tag="60">1 小時</ComboBoxItem>
+       <ComboBoxItem Tag="240">4 小時</ComboBoxItem><ComboBoxItem Tag="480">8 小時</ComboBoxItem>
+      </ComboBox>
+      <Button DockPanel.Dock="Right" Content="確認警報" Click="AlarmAction" Tag="ack" x:Name="Ack" IsEnabled="False" Margin="10,0,24,0"/>
+      <TextBlock Text="選取一筆警報後操作。僅值班主管可擱置。"/>
+     </DockPanel>
+     <DataGrid x:Name="AlarmGrid" SelectedValuePath="Id" SelectionChanged="SelectionChangedAlarm">
+      <DataGrid.RowStyle>
+       <Style TargetType="DataGridRow">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Priority}" Value="緊急"><Setter Property="Foreground" Value="#A6231D"/></DataTrigger>
+         <DataTrigger Binding="{Binding Priority}" Value="高"><Setter Property="Foreground" Value="#9C430A"/></DataTrigger>
+         <DataTrigger Binding="{Binding Priority}" Value="中"><Setter Property="Foreground" Value="#765700"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </DataGrid.RowStyle>
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="發生時間" Binding="{Binding Time}" Width="164"/>
+       <DataGridTextColumn Header="優先級" Binding="{Binding Priority}" Width="82"/>
+       <DataGridTextColumn Header="點位" Binding="{Binding Tag}" Width="130"/>
+       <DataGridTextColumn Header="內容" Binding="{Binding Message}" Width="1.2*"/>
+       <DataGridTextColumn Header="狀態" Binding="{Binding State}" Width="182"/>
+       <DataGridTextColumn Header="建議操作" Binding="{Binding Action}" Width="1.7*"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </Border>
+   <Border Style="{StaticResource Block}" x:Name="AuditPage" Visibility="Collapsed">
+    <DockPanel Margin="12">
+     <DockPanel DockPanel.Dock="Top" Height="62">
+      <Button Content="重新整理" DockPanel.Dock="Right" Click="Navigate" Tag="audit"/>
+      <TextBlock Style="{StaticResource Title}" Text="操作稽核"/>
+     </DockPanel>
+     <DataGrid x:Name="AuditGrid">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="臺灣時間" Binding="{Binding Time}" Width="180"/>
+       <DataGridTextColumn Header="帳號" Binding="{Binding Username}" Width="140"/>
+       <DataGridTextColumn Header="角色" Binding="{Binding Role}" Width="120"/>
+       <DataGridTextColumn Header="操作" Binding="{Binding Action}" Width="*"/>
+       <DataGridTextColumn Header="結果" Binding="{Binding Result}" Width="*"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </Border>
+   <Border Style="{StaticResource Block}" x:Name="ControlPage" Visibility="Collapsed" Width="640" Height="420">
+    <StackPanel Margin="28">
+     <TextBlock Text="機組操作" FontWeight="Bold" FontSize="24"/>
+     <TextBlock Margin="0,16,0,6" Text="操作點位"/>
+     <ComboBox x:Name="Target" Padding="8" SelectionChanged="TargetChanged">
+      <ComboBoxItem Tag="JIC-301.SP">機組負載　JIC-301.SP</ComboBoxItem>
+      <ComboBoxItem Tag="LIC-101.SP">汽鼓水位　LIC-101.SP</ComboBoxItem>
+      <ComboBoxItem Tag="PIC-102.SP">主蒸汽壓力　PIC-102.SP</ComboBoxItem>
+      <ComboBoxItem Tag="TIC-102.SP">主蒸汽溫度　TIC-102.SP</ComboBoxItem>
+      <ComboBoxItem Tag="AIC-101.SP">煙氣含氧量　AIC-101.SP</ComboBoxItem>
+      <ComboBoxItem Tag="BFP-101A">給水泵 A　BFP-101A</ComboBoxItem>
+      <ComboBoxItem Tag="BFP-101B">給水泵 B　BFP-101B</ComboBoxItem>
+     </ComboBox>
+     <TextBlock x:Name="Readback" FontWeight="Bold" Margin="0,24,0,18" FontSize="18"/>
+     <TextBlock Text="要求值" Margin="0,0,0,6"/>
+     <TextBox x:Name="Desired" MaxLength="20" Padding="8"/>
+     <ComboBox x:Name="Pump" Padding="8" Visibility="Collapsed">
+      <ComboBoxItem Tag="1">啟動</ComboBoxItem><ComboBoxItem Tag="0">停止</ComboBoxItem>
+     </ComboBox>
+     <Button x:Name="SendCommand" Content="核對並送出" Click="Submit" Margin="0,24,0,12" IsEnabled="False"/>
+     <TextBlock Text="送出前會再次確認。若結果未知，請先查看回讀值。" Foreground="#5F7280"/>
+    </StackPanel>
+   </Border>
    </Grid>
   </DockPanel>
  </Viewbox>

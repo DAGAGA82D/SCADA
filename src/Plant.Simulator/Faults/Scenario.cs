@@ -4,6 +4,8 @@ public sealed class Scenario
 {
     public int Speed { get; private set; } = 1;
     public Simulation Sim { get; private set; } = new();
+    long offlineUntil;
+    public bool ElectricalOffline => Environment.TickCount64 < offlineUntil;
     bool feedHold;
     bool vacuumLoss;
 
@@ -34,6 +36,7 @@ public sealed class Scenario
         if (station == 1 && code == 99 && value == 0)
         {
             Sim = new Simulation();
+            offlineUntil = 0;
             feedHold = false;
             vacuumLoss = false;
             Speed = 1;
@@ -47,6 +50,7 @@ public sealed class Scenario
             return 0;
         }
         if (p.Tripped) return 2;
+        if (station == 1 && code is 30 or 31) return p.SwitchPump(code == 30, value);
         // 指令碼即設定值回讀位址，參數依點位表倍率換回工程值。
         if (station == 1 && code is >= 20 and <= 23)
         {
@@ -77,6 +81,7 @@ public sealed class Scenario
             case 6: vacuumLoss = true; break;
             // 只打開斷路器，由控制器在下一次掃描偵測並跳機。
             case 7: p.BreakerOpen = true; break;
+            case 9: offlineUntil = Environment.TickCount64 + 12000; break;
             default: return 1;
         }
         return 0;

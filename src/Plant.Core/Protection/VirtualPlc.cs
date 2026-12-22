@@ -15,7 +15,19 @@ public sealed class VirtualPlc
     // 主汽壓量測輸入（含雜訊），以及最後一次有效的讀值，供汽壓控制使用。
     public double SteamMPa = 10;
     public double ValidSteamMPa { get; private set; } = 10;
+    bool stopA, runB;
+    public bool PumpA => !PumpAFailed && !stopA;
     public bool PumpB { get; private set; }
+    public int SwitchPump(bool isA, short value)
+    {
+        if (value is not (0 or 1)) return 1;
+        bool start = value == 1;
+        if (Tripped || (start && (isA ? PumpAFailed : PumpBFailed))) return 2;
+        if (!start && !(isA ? PumpB : PumpA)) return 2;
+        if (isA) stopA = !start;
+        else PumpB = runB = start;
+        return 0;
+    }
     public bool BackupOil => OilMPa < 0.08;
     public bool Deviation { get; private set; }
     public Trip FirstOut { get; private set; }
@@ -42,7 +54,8 @@ public sealed class VirtualPlc
     {
         // 備用泵只看泵的狀態，放在量測檢查之前，量測失效時仍會照常啟動。
         pumpTicks = PumpAFailed ? pumpTicks + 1 : 0;
-        PumpB = pumpTicks >= 2 * SimulationClock.StepsPerSecond && !PumpBFailed;
+        PumpB = (runB || pumpTicks >= 2 * SimulationClock.StepsPerSecond) && !PumpBFailed;
+        if (stopA && PumpBFailed && !PumpAFailed) stopA = false;
 
         if (!FreezeA) SensorA = level;
         double[] valid = new[] { SensorA, sensorB ?? level, sensorC ?? level }.Where(double.IsFinite).ToArray();

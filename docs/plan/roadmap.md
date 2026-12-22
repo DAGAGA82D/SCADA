@@ -26,4 +26,6 @@
 - M1：[機組模型](M1-plant-model.md)
 - M2：[虛擬控制器](M2-virtual-plc.md)
 - M3：[即時監控](M3-monitoring.md)
-- M4 到 M6：進入該階段時才寫，避免規劃過早、很快過時。
+- M4：[完整監視](M4.md)
+- M5：[操作與權限](M5.md)
+- M6：[展示](M6.md)

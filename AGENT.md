@@ -4,8 +4,8 @@
 
 ## 目前狀態
 
-- **階段**：M3 三站即時監控、歷史與總覽已實作，建置、117 項測試及桌面整合驗證通過。
-- **下一步**：M3 正式審查與解說；保留 M2 口頭解說及 M1 補審或註明例外事項。執行方式見 [README](README.md)。
+- **階段**：M4 至 M6 已實作與整合，待正式審查及解說。詳見 [操作手冊](docs/DEMO.md)。
+- **下一步**：M3 至 M6 正式審查、M5 安全審查及解說。保留 M2 口頭解說和 M1 補審事項。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
 
 ## 怎麼讀這份文件
@@ -18,7 +18,7 @@
 
 | 你要做的事 | 先讀 | 需要數值時再查 |
 | --- | --- | --- |
-| 開始或繼續目前階段 | [M3 計畫](docs/plan/M3-monitoring.md) | [驗收測試](docs/reference/acceptance-tests.md) |
+| 開始或繼續目前階段 | [M4](docs/plan/M4.md)、[M5](docs/plan/M5.md)、[M6](docs/plan/M6.md) | [驗收測試](docs/reference/acceptance-tests.md) |
 | 決定程式放哪個區塊 | [功能區塊](docs/design/modules.md) | |
 | 審查寫好的程式 | [Code Review 流程](docs/plan/code-review.md) | |
 | 看整體進度 | [路線圖](docs/plan/roadmap.md) | |

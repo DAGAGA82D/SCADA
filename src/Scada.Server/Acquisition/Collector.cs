@@ -17,6 +17,7 @@ public sealed class Collector
     internal Collector(int port) => endpoint = new IPEndPoint(IPAddress.Loopback, port);
 
     // 一站一條連線，單站超時不會污染其他站的資料。
+    public Reading[] Counters { get; } = new Reading[3];
     public Reading[] Read()
     {
         var results = new Reading[3][];
@@ -49,12 +50,15 @@ public sealed class Collector
                         readings.Add(points[i].Decode(station, words[i]));
                 }
             }
+            var count = client.ReadInputRegisters<ushort>(station, 102, 1)[0];
+            Counters[station-1] = new($"REJECT_{station}", station, count, "", Quality.Good, 0, 65535);
             return readings.ToArray();
         }
         catch (Exception error)
         {
             // 用戶端可能在連線、讀取或解碼時失敗。捨棄同站已讀的部分，下一輪重新連線。
             System.Diagnostics.Trace.TraceWarning($"站 {station} 採集失敗：{error.Message}");
+            Counters[station-1] = new($"REJECT_{station}", station, null, "", Quality.Bad, 0, 65535);
             return blocks.SelectMany(block => block.Points)
                 .Select(point => point.Decode(station, null)).ToArray();
         }

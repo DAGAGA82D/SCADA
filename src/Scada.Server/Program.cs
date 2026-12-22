@@ -2,6 +2,9 @@
 using Scada.Server.Access;
 using Scada.Server.Acquisition;
 using Scada.Server.Storage;
+using Scada.Server.Alarms;
+using Scada.Server.Operations;
+using Shared;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 15030));
@@ -12,6 +15,8 @@ var folder = builder.Configuration["HistoryDirectory"] ??
     Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScadaDemo");
 Directory.CreateDirectory(folder);
 builder.Services.AddSingleton(_ => new History(Path.Combine(folder, "history.db")));
+builder.Services.AddSingleton(_ => new AlarmEngine(folder));
+builder.Services.AddOperations(folder);
 builder.Services.AddHostedService<LiveWorker>();
 
 var app = builder.Build();
@@ -25,4 +30,24 @@ app.MapGet("/api/history/{tag}", (string tag, int? minutes, int? limit, History 
     if (state.Latest?.Readings.Any(r => r.Tag == tag) != true) return Results.NotFound();
     return Results.Ok(history.Query(tag, DateTimeOffset.UtcNow.AddMinutes(-(minutes ?? 30)), limit ?? 2000));
 });
+app.MapOperations();
+app.MapLimits();
+app.MapGet("/api/alarms", (AlarmEngine alarms) => alarms.List());
+foreach (var action in new[] { "ack", "shelve" })
+{
+    app.MapPost("/api/alarms/" + action, (HttpContext context, AlarmRequest request, Sessions sessions, AlarmEngine alarms) =>
+    {
+        string? role = sessions.Role(context);
+        bool allowed = role == "Supervisor" || (action == "ack" && role == "Operator");
+        string label = $"{action} {request.Id} {request.Minutes}";
+        if (!allowed)
+        {
+            sessions.Log(context, label, "權限不足");
+            return Results.StatusCode(role == null ? 401 : 403);
+        }
+        bool ok = action == "ack" ? alarms.Ack(request.Id) : alarms.Shelve(request.Id, request.Minutes);
+        sessions.Log(context, label, ok ? "成功" : "拒絕");
+        return ok ? Results.NoContent() : Results.BadRequest();
+    });
+}
 app.Run();
