@@ -4,8 +4,8 @@
 
 ## 目前狀態
 
-- **階段**：M2 虛擬控制器與教官站完成，T03–T07 通過，`/code-review high` 審查發現的問題已修正。
-- **下一步**：使用者口頭解說 M2 修正內容；決定 M1 各步驟補審或註明例外；之後撰寫 M3 計畫。執行方式見 [README](README.md)。
+- **階段**：M3 三站即時監控、歷史與總覽已實作，建置、117 項測試及桌面整合驗證通過。
+- **下一步**：M3 正式審查與解說；保留 M2 口頭解說及 M1 補審或註明例外事項。執行方式見 [README](README.md)。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
 
 ## 怎麼讀這份文件
@@ -18,7 +18,7 @@
 
 | 你要做的事 | 先讀 | 需要數值時再查 |
 | --- | --- | --- |
-| 開始或繼續目前階段 | [M2 計畫](docs/plan/M2-virtual-plc.md) | [驗收測試](docs/reference/acceptance-tests.md) |
+| 開始或繼續目前階段 | [M3 計畫](docs/plan/M3-monitoring.md) | [驗收測試](docs/reference/acceptance-tests.md) |
 | 決定程式放哪個區塊 | [功能區塊](docs/design/modules.md) | |
 | 審查寫好的程式 | [Code Review 流程](docs/plan/code-review.md) | |
 | 看整體進度 | [路線圖](docs/plan/roadmap.md) | |

@@ -3,9 +3,13 @@
     <Project Path="src/Plant.Core/Plant.Core.csproj" />
     <Project Path="src/Plant.Simulator/Plant.Simulator.csproj" />
     <Project Path="src/Plant.Station/Plant.Station.csproj" />
+    <Project Path="src/Scada.Hmi/Scada.Hmi.csproj" />
+    <Project Path="src/Scada.Server/Scada.Server.csproj" />
+    <Project Path="src/Shared/Shared.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Plant.Core.Tests/Plant.Core.Tests.csproj" />
     <Project Path="tests/Plant.Simulator.Tests/Plant.Simulator.Tests.csproj" />
+    <Project Path="tests/Scada.Server.Tests/Scada.Server.Tests.csproj" />
   </Folder>
 </Solution>

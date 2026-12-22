@@ -1,0 +1,28 @@
+﻿using System.Net;
+using Scada.Server.Access;
+using Scada.Server.Acquisition;
+using Scada.Server.Storage;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 15030));
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<Collector>();
+builder.Services.AddSingleton<LiveState>();
+var folder = builder.Configuration["HistoryDirectory"] ??
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScadaDemo");
+Directory.CreateDirectory(folder);
+builder.Services.AddSingleton(_ => new History(Path.Combine(folder, "history.db")));
+builder.Services.AddHostedService<LiveWorker>();
+
+var app = builder.Build();
+app.MapHub<LiveHub>("/live");
+app.MapGet("/api/latest", (LiveState state) =>
+    state.Fresh(DateTimeOffset.UtcNow) is { } sample ? Results.Ok(sample) : Results.StatusCode(503));
+app.MapGet("/api/history/{tag}", (string tag, int? minutes, int? limit, History history, LiveState state) =>
+{
+    if (minutes is < 1 or > 1440 || limit is < 1 or > 10000) return Results.BadRequest();
+    if (!state.StorageAvailable) return Results.StatusCode(503);
+    if (state.Latest?.Readings.Any(r => r.Tag == tag) != true) return Results.NotFound();
+    return Results.Ok(history.Query(tag, DateTimeOffset.UtcNow.AddMinutes(-(minutes ?? 30)), limit ?? 2000));
+});
+app.Run();

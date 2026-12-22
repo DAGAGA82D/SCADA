@@ -1,0 +1,152 @@
+﻿using System.ComponentModel;
+using System.Windows.Media;
+using Shared;
+
+namespace Scada.Hmi;
+
+public record Row(string Tag, string Name, string Unit, string Value, string Problem, string Hint);
+public record Panel(string Number, string Name, string Status, Row[] Rows);
+public record Trace(string Name, string Scale, Geometry Line);
+
+public class Overview : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public Panel[] Panels { get; private set; } = [];
+    public Trace[] Trends { get; private set; } = [];
+    public string Output { get; private set; } = "";
+    public string State { get; private set; } = "";
+    public string Status { get; private set; } = "";
+    public string Cause { get; private set; } = "";
+    public string Notes { get; private set; } = "";
+    public string Updated { get; private set; } = "";
+    public string Period { get; private set; } = "";
+    public bool Warning { get; private set; }
+
+    static readonly string[] causes = ["尚無跳機", "汽鼓水位過低", "汽鼓水位過高", "爐膛高壓", "爐膛低壓",
+        "失去火焰", "送風機停止", "引風機停止", "燃氣低壓", "汽機超速", "冷凝器高壓", "油壓過低",
+        "振動過大", "發電機保護", "手動燃料跳脫", "手動汽機跳脫", "斷路器意外開啟", "量測失效", "手動斷路器跳脫"];
+    readonly Dictionary<string, Reading> current = new();
+    readonly Dictionary<string, double> lastGood = new();
+    readonly Queue<(DateTimeOffset time, double?[] values)> history = new();
+    DateTimeOffset? timestamp;
+    bool stale = true;
+
+    public Overview() => Refresh();
+
+    public void Receive(Snapshot data)
+    {
+        if (DateTimeOffset.UtcNow - data.Timestamp >= TimeSpan.FromSeconds(3)) return;
+        current.Clear();
+        timestamp = data.Timestamp;
+        stale = false;
+        foreach (var r in data.Readings)
+        {
+            current[r.Tag] = r;
+            if (r.Quality == Quality.Good && r.Value is double v) lastGood[r.Tag] = v;
+        }
+        history.Enqueue((data.Timestamp, [Good("JT-301"), Good("PT-102"), Good("LT-101")]));
+        while (history.Count > 1801 || data.Timestamp - history.Peek().time > TimeSpan.FromMinutes(30))
+            history.Dequeue();
+        Refresh();
+    }
+
+    public void CheckAge()
+    {
+        if (stale || DateTimeOffset.UtcNow - timestamp < TimeSpan.FromSeconds(2.8)) return;
+        stale = true;
+        Refresh();
+    }
+
+    double? Good(string tag) => !stale && current.TryGetValue(tag, out var r) && r.Quality == Quality.Good ? r.Value : null;
+
+    Row Measure(string tag, string name, string hint = "", string format = "F1")
+    {
+        var r = current.GetValueOrDefault(tag);
+        string problem = Good(tag) != null ? "" : !stale && r?.Quality == Quality.OutOfRange ? "超量程" : "失效";
+        double? value = stale || r?.Quality == Quality.Bad ? lastGood.GetValueOrDefault(tag) : r?.Value;
+        if (problem == "失效" && !lastGood.ContainsKey(tag)) value = null;
+        var text = value?.ToString(format) ?? "—";
+        if (value.HasValue && tag == "XS-301") text = value == 1 ? "合閘" : "開啟";
+        if (value.HasValue && tag.StartsWith("LOP")) text = value == 1 ? "運轉" : "停止";
+        return new Row(tag,name,r?.Unit ?? "",text,problem,hint);
+    }
+
+    string Station(int id)
+    {
+        var data = current.Values.Where(r => r.Station == id).ToArray();
+        if (stale || data.Length == 0 || data.Any(r => r.Quality == Quality.Bad)) return "失效";
+        return data.Any(r => r.Quality == Quality.OutOfRange) ? "超量程" : "在線";
+    }
+
+    void Refresh()
+    {
+        Panels = [
+            new("01", "鍋爐", Station(1), [
+                Measure("LT-101","汽鼓水位","±100"),
+                Measure("PT-102","主蒸汽壓力","< 10.5","F2"),
+                Measure("TT-102","主蒸汽溫度","510–548"),
+                Measure("FT-101","給水流量"), Measure("FT-102","蒸汽流量"),
+                Measure("PT-103","爐膛壓力","±1000","F0"),
+                Measure("AT-101","煙氣含氧量","> 1.2","F2"),
+                Measure("PT-104","燃氣壓力","> 150")]),
+            new("02", "汽機", Station(2), [
+                Measure("ST-201","汽機轉速","< 3960"),
+                Measure("ZT-201","調速汽門開度"),
+                Measure("PT-201","冷凝器壓力","< 12","F2"),
+                Measure("PT-202","潤滑油壓力","> 0.08","F3"),
+                Measure("VT-201","軸承振動","< 125","F0"),
+                Measure("TT-201","軸承溫度","< 100"),
+                Measure("LOP-201A","主潤滑油泵"),Measure("LOP-201B","備用油泵")]),
+            new("03", "電氣", Station(3), [
+                Measure("JT-301","有效功率"), Measure("QT-301","無效功率"),
+                Measure("ET-301","機端電壓","","F2"), Measure("IT-301","定子電流","","F0"),
+                Measure("ST-301","頻率","","F2"), Measure("TT-301","定子繞組溫度","< 120"),
+                Measure("JIC-301.SP","負載設定"),Measure("XS-301","發電機斷路器")])
+        ];
+        int online = Panels.Count(p => p.Status == "在線");
+        var first = Good("FIRST_OUT");
+        Cause = first is >= 0 && first < causes.Length ? causes[(int)first] : "資料失效";
+        State = (first,Good("XS-301")) switch
+        {
+            (> 0, _) => "已跳機", (_,0) => "已解聯", (0,1) when online == 3 => "併網運轉",
+            _ => "資料異常"
+        };
+        var power = Good("JT-301")?.ToString("F1") ?? "—";
+        var frequency = Good("ST-301")?.ToString("F2") ?? "—";
+        Output = $"{power} MW    /    {frequency} Hz";
+        var messages = new List<string>();
+        if (Good("DEVIATION") == 1) messages.Add("水位傳送器偏差");
+        if (Good("VACUUM_ALARM") == 1) messages.Add("冷凝器高壓");
+        if (Good("BFP-101A") == 0 && Good("BFP-101B") == 0) messages.Add("給水泵全停");
+        else if (Good("BFP-101B") == 1) messages.Add("給水泵 B 運轉");
+        Notes = messages.Count > 0 ? string.Join("　",messages) : Good("BFP-101A") == 1 ? "給水泵 A 運轉" : "給水狀態未知";
+        Warning = online < 3 || first != 0 || State != "併網運轉" || messages.Count > 0;
+        Status = stale ? "即時資料失效　正在等待伺服器" : $"資料有效站數   {online} / 3　　模擬速度   {Good("SPEED")?.ToString() ?? "—"} ×";
+        Updated = timestamp?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd   HH:mm:ss") ?? "—";
+        Trends = [Plot(0,"有效功率","−20 – 130 MW",-20,130), Plot(1,"主蒸汽壓力","0 – 16 MPa",0,16),
+            Plot(2,"汽鼓水位","±400 mm",-400,400)];
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+
+    Trace Plot(int index,string name,string scale,double min,double max)
+    {
+        var line = new StreamGeometry();
+        if (history.Count == 0 || !timestamp.HasValue) return new(name,scale,line);
+        var start = history.Peek().time;
+        Period = $"{start.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}  —  {timestamp.Value.ToOffset(TimeSpan.FromHours(8)):HH:mm:ss}";
+        double duration = Math.Max(1,(timestamp.Value - start).TotalSeconds);
+        using var pen = line.Open();
+        DateTimeOffset? previous = null;
+        foreach (var sample in history)
+        {
+            if (sample.values[index] is not double v) { previous = null; continue; }
+            double x = 500 * (sample.time-start).TotalSeconds / duration;
+            double y = 36 - 34 * (v-min)/(max-min);
+            if (previous == null || (sample.time-previous.Value).TotalSeconds >= 3)
+                pen.BeginFigure(new(x,y),false,false);
+            pen.LineTo(new(x,y),true,false);
+            previous = sample.time;
+        }
+        return new(name,scale,line);
+    }
+}
