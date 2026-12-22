@@ -90,6 +90,37 @@ public sealed class History
         reader.IsDBNull(1) ? null : reader.GetDouble(1),
         (Quality)reader.GetInt32(2));
 
+    // 依時間分批讀取，避免年報長時間鎖住採集端的 SQLite 寫入。
+    internal IEnumerable<HistoryPoint> PowerSamples(DateTimeOffset from, DateTimeOffset until, CancellationToken stop)
+    {
+        using var db = new SqliteConnection(connectionString);
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT utc_ticks, value, quality FROM history
+            WHERE tag='JT-301' AND utc_ticks >= $from AND utc_ticks <= $until
+            ORDER BY utc_ticks LIMIT 4096;
+            """;
+        var cursor = command.Parameters.AddWithValue("$from", from.UtcTicks);
+        command.Parameters.AddWithValue("$until", until.UtcTicks);
+        while (true)
+        {
+            stop.ThrowIfCancellationRequested();
+            long last = -1;
+            using (var reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    var sample = Point(reader);
+                    last = sample.Timestamp.UtcTicks;
+                    yield return sample;
+                }
+            }
+            if (last < 0) yield break;
+            cursor.Value = last + 1;
+        }
+    }
+
     public HistoryPoint[] Query(string tag, DateTimeOffset since, int limit)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);

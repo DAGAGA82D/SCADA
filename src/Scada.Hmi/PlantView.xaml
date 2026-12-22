@@ -1,0 +1,152 @@
+<UserControl x:Class="Scada.Hmi.PlantView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Background="#333333" Foreground="White" FontSize="17">
+ <UserControl.Resources>
+  <LinearGradientBrush x:Key="Steel" StartPoint="0,0" EndPoint="0,1">
+   <GradientStop Color="#687682" Offset="0"/><GradientStop Color="#EEF4FA" Offset=".22"/>
+   <GradientStop Color="#A1B1BC" Offset=".48"/><GradientStop Color="#44525F" Offset=".85"/>
+   <GradientStop Color="#778892" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="Pipe" StartPoint="0,0" EndPoint="1,0">
+   <GradientStop Color="#667681" Offset="0"/><GradientStop Color="#E1E9EF" Offset=".3"/>
+   <GradientStop Color="#586974" Offset="1"/>
+  </LinearGradientBrush>
+  <DataTemplate x:Key="Reading">
+   <Border Height="42" Background="#25292D" BorderBrush="#535960" BorderThickness="0,1,0,0" Padding="12,0" ToolTip="{Binding Tag}">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition/><ColumnDefinition Width="65"/></Grid.ColumnDefinitions>
+     <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+     <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Setter Property="Text" Value="{Binding Problem}"/>
+        <Setter Property="Foreground" Value="#FF9688"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Problem}" Value="">
+          <Setter Property="Text" Value="{Binding Value}"/>
+          <Setter Property="FontSize" Value="22"/>
+          <Setter Property="Foreground" Value="#99FF9A"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+     <TextBlock Grid.Column="2" Text="{Binding Unit}" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#C5D3DF" FontSize="15"/>
+    </Grid>
+   </Border>
+  </DataTemplate>
+  <Style x:Key="Equipment" TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="White"/>
+   <Setter Property="ToolTip" Value="開啟站別即時點位"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Edge" BorderThickness="2" BorderBrush="Transparent" Background="Transparent">
+       <StackPanel Width="326">
+        <ContentPresenter HorizontalAlignment="Center" Height="220"/>
+        <DockPanel Height="64" Margin="5,0">
+         <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding Status}"/>
+         <Ellipse DockPanel.Dock="Right" Width="19" Height="19" Margin="0,0,9,0">
+          <Ellipse.Style>
+           <Style TargetType="Ellipse">
+            <Setter Property="Fill" Value="#FF473E"/>
+            <Style.Triggers><DataTrigger Binding="{Binding Status}" Value="在線"><Setter Property="Fill" Value="Lime"/></DataTrigger></Style.Triggers>
+           </Style>
+          </Ellipse.Style>
+         </Ellipse>
+         <TextBlock Text="{Binding Number}" VerticalAlignment="Center" Foreground="#C6DDE9" FontFamily="Consolas" FontSize="22"/>
+         <TextBlock Text="{TemplateBinding Tag}" VerticalAlignment="Center" FontWeight="Bold" Margin="12,0" FontSize="23"/>
+        </DockPanel>
+        <ContentControl Content="{Binding Rows[0]}" ContentTemplate="{StaticResource Reading}"/>
+        <ContentControl Content="{Binding Rows[1]}" ContentTemplate="{StaticResource Reading}"/>
+        <ContentControl Content="{Binding Rows[2]}" ContentTemplate="{StaticResource Reading}"/>
+       </StackPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="#91D7FF"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Edge" Property="BorderBrush" Value="#FFFFFF"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+ <Viewbox Stretch="Uniform">
+  <Canvas Width="1188" Height="638" Background="#333333">
+   <TextBlock Canvas.Left="36" Canvas.Top="21" Text="機組流程總覽" FontSize="24" FontWeight="Bold"/>
+   <TextBlock Canvas.Left="215" Canvas.Top="27" Text="點選設備查看即時點位" Foreground="#BCD2E0"/>
+   <StackPanel Canvas.Right="37" Canvas.Top="27" Orientation="Horizontal">
+    <TextBlock Text="資料品質　"/>
+    <Ellipse Width="15" Height="15" Fill="Lime"/><TextBlock Text=" 在線　　"/>
+    <Ellipse Width="15" Height="15" Fill="#FF473E"/><TextBlock Text=" 失效或超量程"/>
+   </StackPanel>
+   <Path Data="M36,72 H1152" Stroke="#686868"/>
+   <!-- Steam line, shaft and generator output. Lines show topology only. -->
+   <Path Data="M236,137 V105 H538 V196" Stroke="#12232D" StrokeThickness="14"/>
+   <Path Data="M236,137 V105 H538 V196" Stroke="#8DD6F3" StrokeThickness="8"/>
+   <Path Data="M423,94 L444,105 423,116 Z" Fill="#B5E8FF"/>
+   <TextBlock Canvas.Left="358" Canvas.Top="126" Text="主蒸汽" Foreground="#AFE7FF"/>
+   <Rectangle Canvas.Left="678" Canvas.Top="213" Width="239" Height="18" Fill="{StaticResource Steel}"/>
+   <TextBlock Canvas.Left="763" Canvas.Top="174" Text="聯軸器" Foreground="#DCE6F0"/>
+   <Path Data="M1012,178 V105 H1128 M1128,88 V123" Stroke="#F3D275" StrokeThickness="5"/>
+   <TextBlock Canvas.Left="1063" Canvas.Top="118" Text="電力輸出" Foreground="#F3D275"/>
+   <Button Canvas.Left="27" Canvas.Top="91" Width="342" Style="{StaticResource Equipment}" Tag="鍋爐站"
+           DataContext="{Binding Panels[0]}" Click="OpenStation">
+    <Canvas Width="260" Height="220">
+     <Path Data="M26,199 H234 V213 H26Z" Fill="{StaticResource Steel}"/>
+     <Rectangle Canvas.Left="49" Canvas.Top="63" Width="162" Height="136" Fill="{StaticResource Pipe}" Stroke="#242F36" StrokeThickness="3"/>
+     <Path Data="M37,60 H27 V175 H50 M219,62 H232 V175 H208" Stroke="#9CABBA" StrokeThickness="12"/>
+     <Rectangle Canvas.Left="28" Canvas.Top="40" Width="204" Height="42" RadiusX="19" RadiusY="19" Fill="{StaticResource Steel}" Stroke="#344453"/>
+     <Path Data="M57,43 V78 M200,43 V78" Stroke="#536371" StrokeThickness="7"/>
+     <Path Data="M53,96 H207 M53,182 H207" Stroke="#475966" StrokeThickness="7"/>
+     <Rectangle Canvas.Left="73" Canvas.Top="106" Width="116" Height="67" Fill="#293845" Stroke="#738597" StrokeThickness="4"/>
+     <Path Data="M86,163 V118 H99 V163 H112 V118 H125 V163 H138 V118 H151 V163 H164 V118 H177 V163" Stroke="#B7D1E0" StrokeThickness="6"/>
+     <Path Data="M16,114 H47 V192 H16Z M16,128 H47 M16,144 H47 M16,160 H47 M16,176 H47" Stroke="#FAD479" StrokeThickness="3"/>
+    </Canvas>
+   </Button>
+   <Button Canvas.Left="423" Canvas.Top="91" Width="342" Style="{StaticResource Equipment}" Tag="汽機站"
+           DataContext="{Binding Panels[1]}" Click="OpenStation">
+    <Canvas Width="260" Height="220">
+     <Path Data="M53,176 V206 H99 V169 M171,163 V206 H228 V167" Fill="{StaticResource Pipe}"/>
+     <Path Data="M8,199 H252 V213 H8Z" Fill="{StaticResource Steel}"/>
+     <Path Data="M60,116 V83 H89 V119Z" Fill="{StaticResource Pipe}"/>
+     <Rectangle Canvas.Left="53" Canvas.Top="82" Width="43" Height="11" Fill="{StaticResource Steel}"/>
+     <Path Data="M26,107 L190,61 H216 V197 H190 L26,152Z" Fill="{StaticResource Steel}" Stroke="#27343D" StrokeThickness="3"/>
+     <Path Data="M50,101 V159 M82,92 V168 M114,83 V177 M146,74 V186 M178,65 V194 M207,62 V197" Stroke="#435668" StrokeThickness="7"/>
+     <Path Data="M55,101 V159 M87,92 V168 M119,83 V177 M151,74 V186 M183,65 V194 M212,62 V197" Stroke="#D7E1E9" StrokeThickness="2"/>
+     <Rectangle Canvas.Left="19" Canvas.Top="123" Width="212" Height="13" Fill="{StaticResource Steel}" Stroke="#37434D"/>
+     <Path Data="M15,106 H34 V154 H15Z M218,101 H241 V159 H218Z" Fill="{StaticResource Steel}"/>
+    </Canvas>
+   </Button>
+   <Button Canvas.Left="819" Canvas.Top="91" Width="342" Style="{StaticResource Equipment}" Tag="發電機站"
+           DataContext="{Binding Panels[2]}" Click="OpenStation">
+    <Canvas Width="260" Height="220">
+     <Path Data="M30,199 H234 V213 H30Z M52,163 H85 V199 H52Z M164,163 H207 V199 H164Z" Fill="{StaticResource Steel}"/>
+     <Rectangle Canvas.Left="19" Canvas.Top="83" Width="218" Height="93" RadiusX="22" RadiusY="22" Fill="{StaticResource Steel}"/>
+     <Rectangle Canvas.Left="46" Canvas.Top="70" Width="163" Height="120" RadiusX="8" RadiusY="8" Fill="{StaticResource Steel}" Stroke="#475C6B" StrokeThickness="3"/>
+     <Path Data="M59,78 V182 M70,78 V182 M81,78 V182 M92,78 V182 M103,78 V182 M114,78 V182 M125,78 V182 M136,78 V182 M147,78 V182 M158,78 V182 M169,78 V182 M180,78 V182 M191,78 V182" Stroke="#526675" StrokeThickness="5"/>
+     <Rectangle Canvas.Left="116" Canvas.Top="52" Width="70" Height="26" Fill="{StaticResource Steel}" Stroke="#324957"/>
+     <Ellipse Canvas.Left="96" Canvas.Top="98" Width="64" Height="64" Fill="#263E53" Stroke="#D6E3EE" StrokeThickness="4"/>
+     <TextBlock Canvas.Left="114" Canvas.Top="105" Text="G" FontSize="34" FontWeight="Bold"/>
+    </Canvas>
+   </Button>
+   <Border Canvas.Left="36" Canvas.Top="537" Width="1116" Height="78" BorderBrush="#767676" BorderThickness="1" Background="#292929">
+    <DockPanel Margin="20,0">
+     <TextBlock VerticalAlignment="Center" Text="機組狀態" Foreground="#C3D8E8"/>
+     <TextBlock VerticalAlignment="Center" Text="{Binding State}" FontWeight="Bold" FontSize="20" Margin="18,0,38,0"/>
+     <TextBlock VerticalAlignment="Center" Text="首出原因" Foreground="#C3D8E8"/>
+     <TextBlock VerticalAlignment="Center" Text="{Binding Cause}" FontWeight="Bold" FontSize="20" Margin="18,0,38,0">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Style.Triggers><DataTrigger Binding="{Binding Warning}" Value="True"><Setter Property="Foreground" Value="#FFB091"/></DataTrigger></Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+     <TextBlock VerticalAlignment="Center" Text="{Binding Notes}" TextWrapping="Wrap"/>
+    </DockPanel>
+   </Border>
+  </Canvas>
+ </Viewbox>
+</UserControl>

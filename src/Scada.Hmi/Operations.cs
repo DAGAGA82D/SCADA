@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Windows;
@@ -28,14 +28,17 @@ public partial class MainWindow
 
     void Page(FrameworkElement page)
     {
-        string selected = page == Home ? "home" : page == AlarmPage ? "alarm" :
+        string selected = page == Home ? "home" : page == ValuesPage ? "values" :
+            page == Contacts ? "di" : page == Communications ? "comm" :
+            page == DiHistory ? "events" : page == DiTriggers ? "triggers" :
+            page == AlarmPage ? "alarm" :
             page == AuditPage ? "audit" : page == ControlPage ? "control" : "";
         foreach (Button item in Navigation.Children)
         {
-            if (item.Tag.ToString() == selected) item.Background = System.Windows.Media.Brushes.LightSteelBlue;
-            else item.ClearValue(BackgroundProperty);
+            if (item.Tag.ToString() == selected) item.FontWeight = FontWeights.ExtraBold;
+            else item.ClearValue(FontWeightProperty);
         }
-        foreach (var view in new FrameworkElement[] { Home, Access, AlarmPage, AuditPage, ControlPage })
+        foreach (var view in new FrameworkElement[] { Home, ValuesPage, Contacts, Communications, DiHistory, DiTriggers, Access, AlarmPage, AuditPage, ControlPage })
             view.Visibility = view == page ? Visibility.Visible : Visibility.Collapsed;
         Password.Clear();
         Feedback.Text = "";
@@ -49,6 +52,19 @@ public partial class MainWindow
         switch (((Button)sender).Tag)
         {
             case "home": Page(Home); break;
+            case "values": Page(ValuesPage); break;
+            case "di": Page(Contacts); break;
+            case "comm": Page(Communications); break;
+            case "report": new ReportsWindow { Owner = this }.Show(); break;
+            case "events" when !busy:
+                Page(DiHistory);
+                if (StartDate.SelectedDate == null) SetToday();
+                await LoadEvents();
+                break;
+            case "triggers" when !busy:
+                Page(DiTriggers);
+                ResetChoices();
+                break;
             case "alarm": Page(AlarmPage); break;
             case "control" when CanOperate: Page(ControlPage); break;
             case "audit" when AuditButton.IsEnabled:
@@ -132,6 +148,8 @@ public partial class MainWindow
         LoginButton.Content = "登入";
         ControlButton.IsEnabled = AuditButton.IsEnabled = false;
         AuditGrid.ItemsSource = null;
+        ResetChoices();
+        DiEvents.ItemsSource = null;
         Page(Home);
     }
 
@@ -197,6 +215,8 @@ public partial class MainWindow
         if (Target.SelectedIndex < 0) return;
         var r = Current();
         SendCommand.IsEnabled = CanOperate && !busy && r != null;
+        ConfirmStation.IsEnabled = DiStations.IsEnabled = !busy;
+        SaveDi.IsEnabled = DiChoices.IsEnabled = !busy && session?.Role == "Engineer" && DiChoices.Children.Count != 0;
         Readback.Text = r == null ? "回讀失效，無法操作" : IsPump ?
             $"目前狀態　{Format(r.Value!.Value)}" : $"目前設定　{r.Value} {r.Unit}　　　範圍　{r.Min} 至 {r.Max} {r.Unit}";
         UpdateAlarmActions();

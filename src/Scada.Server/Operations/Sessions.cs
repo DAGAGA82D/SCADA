@@ -5,7 +5,7 @@ using Shared;
 
 namespace Scada.Server.Operations;
 
-public sealed class Sessions
+public sealed partial class Sessions
 {
     readonly string connectionString;
     readonly PasswordHasher<string> hasher = new();
@@ -57,6 +57,7 @@ public sealed class Sessions
             }
         }
         transaction.Commit();
+        LoadDiSettings(db);
     }
 
     SqliteConnection Open()

@@ -7,11 +7,14 @@ namespace Scada.Hmi;
 public record Row(string Tag, string Name, string Unit, string Value, string Problem, string Hint);
 public record Panel(string Number, string Name, string Status, Row[] Rows);
 public record Trace(string Name, string Scale, Geometry Line);
+public record Contact(string Tag, string Name, bool? Active, string State);
+public record ContactStation(string Name, Contact[] Inputs);
 
 public class Overview : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public Panel[] Panels { get; private set; } = [];
+    public ContactStation[] Contacts { get; private set; } = [];
     public Trace[] Trends { get; private set; } = [];
     public string Output { get; private set; } = "";
     public string State { get; private set; } = "";
@@ -85,8 +88,34 @@ public class Overview : INotifyPropertyChanged
         return data.Any(r => r.Quality == Quality.OutOfRange) ? "超量程" : "在線";
     }
 
+    // DI 不使用最後有效值，以免斷線後仍顯示接點動作或復歸。
+    Contact Input(string tag, string name)
+    {
+        return Good(tag) switch
+        {
+            1 => new(tag, name, true, "1　動作"),
+            0 => new(tag, name, false, "0　未動作"),
+            _ => new(tag, name, null, stale ? "已離線" : "資料失效")
+        };
+    }
+
     void Refresh()
     {
+        // 各站接點按 FC02 位址排序，從 0 開始。
+        ContactStation[] contacts = [
+            new("01　鍋爐站", [
+                Input("XS-101", "主燃料跳脫（MFT）"), Input("BS-101", "爐膛有火焰"),
+                Input("FDF-101", "送風機運轉"), Input("IDF-101", "引風機運轉"),
+                Input("BFP-101A", "給水泵 A 運轉"), Input("BFP-101B", "給水泵 B 運轉")]),
+            new("02　汽機站", [
+                Input("XS-201", "汽機跳脫"), Input("LOP-201A", "主潤滑油泵運轉"),
+                Input("LOP-201B", "備用油泵運轉")]),
+            new("03　電氣站", [
+                Input("XS-301", "發電機斷路器合閘"), Input("XS-302", "發電機保護動作")])
+        ];
+        // 資料未變時保留按鈕和鍵盤焦點。
+        if (!Contacts.SelectMany(s => s.Inputs).SequenceEqual(contacts.SelectMany(s => s.Inputs)))
+            Contacts = contacts;
         Panels = [
             new("01", "鍋爐", Station(1), [
                 Measure("LT-101","汽鼓水位","±100"),
@@ -113,9 +142,10 @@ public class Overview : INotifyPropertyChanged
         int online = Panels.Count(p => p.Status == "在線");
         var first = Good("FIRST_OUT");
         Cause = first is >= 0 && first < causes.Length ? causes[(int)first] : "資料失效";
+        // 首出代碼失效時無法排除跳機，不可顯示成「已解聯」，一律落到「資料異常」。
         State = (first,Good("XS-301")) switch
         {
-            (> 0, _) => "已跳機", (_,0) => "已解聯", (0,1) when online == 3 => "併網運轉",
+            (> 0, _) => "已跳機", (0,0) => "已解聯", (0,1) when online == 3 => "併網運轉",
             _ => "資料異常"
         };
         var power = Good("JT-301")?.ToString("F1") ?? "—";

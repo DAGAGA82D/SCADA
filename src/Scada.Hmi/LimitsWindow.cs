@@ -16,7 +16,7 @@ public sealed class LimitsWindow : Window
     readonly ComboBox points = new() { DisplayMemberPath = "Message", Padding = new Thickness(8) };
     readonly TextBlock detail = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,14,0,14) };
     readonly TextBox value = new() { Padding = new Thickness(8) };
-    readonly Button save = new() { Content = "確認修改", Padding = new Thickness(16,8,16,8) };
+    readonly Button save = new() { Content = "確認修改", Background = Brushes.LightPink, Padding = new Thickness(16,8,16,8) };
     readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, MinHeight = 48 };
 
     public LimitsWindow(string token)
@@ -27,12 +27,22 @@ public sealed class LimitsWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.FromRgb(239,242,245));
-        FontFamily = new FontFamily("Microsoft JhengHei UI");
+        MonitorStyle.Apply(this);
         FontSize = 15;
-        var panel = new StackPanel { Margin = new Thickness(26) };
-        Content = panel;
-        panel.Children.Add(new TextBlock { Text = "類比警報定值", FontWeight = FontWeights.Bold, FontSize = 22 });
+        var root = new StackPanel();
+        Content = root;
+        root.Children.Add(new TextBlock
+        {
+            Text = "類比警報定值", FontSize = 22, FontWeight = FontWeights.Bold,
+            Background = MonitorStyle.Banner(), Foreground = Brushes.White,
+            TextAlignment = TextAlignment.Center, Padding = new Thickness(16)
+        });
+        var panel = new StackPanel();
+        root.Children.Add(new Border
+        {
+            Background = Brushes.WhiteSmoke, Margin = new Thickness(12),
+            Padding = new Thickness(16, 4, 16, 16), Child = panel
+        });
         panel.Children.Add(new TextBlock { Text = "僅調整 SCADA 警報，PLC 跳機保護維持原設定。", Margin = new Thickness(0,12,0,18) });
         panel.Children.Add(points);
         panel.Children.Add(detail);
@@ -40,6 +50,7 @@ public sealed class LimitsWindow : Window
         panel.Children.Add(value);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0,14,0,14) };
         var reset = new Button { Content = "填入預設值", Margin = new Thickness(0,0,12,0), Padding = new Thickness(16,8,16,8) };
+        reset.Background = Brushes.LightBlue;
         actions.Children.Add(reset);
         actions.Children.Add(save);
         panel.Children.Add(actions);

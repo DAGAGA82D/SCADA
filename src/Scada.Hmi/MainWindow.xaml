@@ -1,6 +1,6 @@
-﻿<Window x:Class="Scada.Hmi.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="01   /   燃氣機組監控總覽"
- Width="1210" Height="790" MinWidth="850" MinHeight="570" Background="#E6EAED"
+<Window x:Class="Scada.Hmi.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:local="clr-namespace:Scada.Hmi" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="01   /   燃氣機組監控總覽"
+ Width="1340" Height="840" MinWidth="850" MinHeight="570" Background="#17151C"
  FontFamily="Microsoft JhengHei UI" FontSize="15" Foreground="#23303C" WindowStartupLocation="CenterScreen">
  <Window.Resources>
   <Style TargetType="TextBlock">
@@ -40,52 +40,176 @@
    </Style.Resources>
    <Setter Property="Padding" Value="6"/>
   </Style>
+  <Style x:Key="StationMenu" TargetType="Button">
+   <Setter Property="Foreground" Value="#171223"/>
+   <Setter Property="FontSize" Value="17"/>
+   <Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Height" Value="33"/>
+   <Setter Property="Margin" Value="4,3"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Frame" BorderBrush="Transparent" Background="{TemplateBinding Background}" BorderThickness="2">
+       <Grid>
+        <TextBlock x:Name="Arrow" Text="▶" Foreground="#32133C" Margin="4,0" Visibility="Hidden"/>
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="FontWeight" Value="ExtraBold">
+        <Setter TargetName="Arrow" Property="Visibility" Value="Visible"/>
+        <Setter TargetName="Frame" Property="BorderBrush" Value="White"/>
+       </Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="White"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#458FDF"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".5"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
  </Window.Resources>
  <Viewbox Stretch="Uniform">
-  <DockPanel Width="1188" Height="804">
-   <Border DockPanel.Dock="Top" Background="#263540" Padding="26,0" Height="60">
-    <DockPanel TextElement.Foreground="White">
-     <TextBlock DockPanel.Dock="Right" FontFamily="Consolas" FontSize="19" Text="{Binding Updated}"/>
-     <TextBlock DockPanel.Dock="Right" Text="臺灣時間   /   最後更新　" Foreground="#BAC7D0" FontSize="14"/>
-     <TextBlock Text="01    燃氣機組" FontWeight="Bold" FontSize="24"/>
-     <TextBlock Text="監控總覽" Foreground="#CED8DE" Margin="18,0,34,0" FontSize="18"/>
-     <TextBlock Text="{Binding State}" FontSize="20" FontWeight="Bold"/>
-     <TextBlock Text="{Binding Output}" FontSize="19" Margin="22,0,0,0" FontFamily="Consolas"/>
-    </DockPanel>
-   </Border>
-   <Border DockPanel.Dock="Top" Height="52" Background="#FAFBFC" Padding="16,0">
-    <DockPanel>
-     <Button x:Name="LoginButton" Content="登入" Click="Account" DockPanel.Dock="Right"/>
-     <TextBlock x:Name="Identity" MaxWidth="330" TextTrimming="CharacterEllipsis" DockPanel.Dock="Right" Margin="8,0,12,0" Text="訪客　唯讀"/>
-     <StackPanel x:Name="Navigation" Orientation="Horizontal">
-      <Button Background="#CDDAE4" Content="總覽" Click="Navigate" Tag="home"/>
-      <Button Content="鍋爐" Click="Navigate" Tag="1"/>
-      <Button Content="汽機" Click="Navigate" Tag="2"/>
-      <Button Content="電氣" Click="Navigate" Tag="3"/>
-      <Button Content="趨勢" Click="Navigate" Tag="trend"/>
-      <Button Content="警報" Click="Navigate" Tag="alarm"/>
-      <Button Content="操作" Click="Navigate" Tag="control" x:Name="ControlButton" IsEnabled="False"/>
-      <Button Content="稽核" Click="Navigate" Tag="audit" x:Name="AuditButton" IsEnabled="False"/>
-      <Button Content="帳號" Click="Navigate" Tag="accounts" x:Name="AccountsButton" Visibility="Collapsed"/>
-      <Button Content="定值" Click="Navigate" Tag="limits" Visibility="{Binding Visibility, ElementName=AccountsButton}"/>
+  <DockPanel Width="1340" Height="804" Background="#333333">
+   <Border DockPanel.Dock="Top" Padding="24,0" Height="80" BorderBrush="#A4A0AC" BorderThickness="0,0,0,1">
+    <Border.Background>
+     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#060208" Offset="0"/>
+      <GradientStop Color="#740D80" Offset=".52"/>
+      <GradientStop Color="#060208" Offset="1"/>
+     </LinearGradientBrush>
+    </Border.Background>
+    <Grid TextElement.Foreground="White">
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock Text="{Binding State}" FontSize="19" FontWeight="Bold"/>
+      <TextBlock Text="{Binding Output}" FontSize="20" Margin="0,5,0,0" FontFamily="Consolas"/>
      </StackPanel>
-    </DockPanel>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+      <Border Background="#E9E4EE" Width="56" Height="36" Margin="0,0,15,0">
+       <Path Fill="#795282" Data="M31,4 L17,20 H27 L23,32 L40,15 H29Z"/>
+      </Border>
+      <TextBlock Text="01　燃氣機組監控系統" FontSize="30" FontWeight="Bold"/>
+     </StackPanel>
+     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center">
+      <TextBlock Text="最後更新　／　臺灣時間" Foreground="#DDCEDF" HorizontalAlignment="Right"/>
+      <TextBlock FontFamily="Consolas" FontSize="20" Text="{Binding Updated}" HorizontalAlignment="Right" Margin="0,5,0,0"/>
+     </StackPanel>
+    </Grid>
    </Border>
-   <Border DockPanel.Dock="Bottom" Height="36" Background="#D9E0E5" Padding="26,0">
-    <DockPanel>
-     <TextBlock DockPanel.Dock="Right" Text="本機模擬   /   01" Foreground="#415461"/>
+   <Border DockPanel.Dock="Left" Width="152" BorderThickness="0,0,1,0" BorderBrush="#949099">
+    <Border.Background>
+     <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#0A020C" Offset="0"/>
+      <GradientStop Color="#390939" Offset=".5"/>
+      <GradientStop Color="#080208" Offset="1"/>
+     </LinearGradientBrush>
+    </Border.Background>
+    <StackPanel x:Name="Navigation" VerticalAlignment="Center">
+     <Button Style="{StaticResource StationMenu}" Background="#FFFFFF" Content="系統總覽" Click="Navigate" Tag="home" FontWeight="ExtraBold"/>
+     <Button Style="{StaticResource StationMenu}" Background="#FFFF9A" Content="即時總覽" Click="Navigate" Tag="values"/>
+     <Button Style="{StaticResource StationMenu}" Background="#94FF94" Content="通訊狀態" Click="Navigate" Tag="comm"/>
+     <Button Style="{StaticResource StationMenu}" Background="#FFC99A" Content="鍋爐站" Click="Navigate" Tag="1"/>
+     <Button Style="{StaticResource StationMenu}" Background="#FFDCAD" Content="汽機站" Click="Navigate" Tag="2"/>
+     <Button Style="{StaticResource StationMenu}" Background="#FFEEBA" Content="電氣站" Click="Navigate" Tag="3"/>
+     <Button Style="{StaticResource StationMenu}" Background="#D8A5D8" Content="接點狀態" Click="Navigate" Tag="di"/>
+     <Button Style="{StaticResource StationMenu}" Background="#FF9CCC" Content="事件／警報" Click="Navigate" Tag="alarm"/>
+     <Button Style="{StaticResource StationMenu}" Background="#FFB9D6" Content="接點紀錄" Click="Navigate" Tag="events"/>
+     <Button Style="{StaticResource StationMenu}" Background="#CDEFFF" Content="歷史趨勢" Click="Navigate" Tag="trend"/>
+     <Button Style="{StaticResource StationMenu}" Background="#B5E5FF" Content="電力報表" Click="Navigate" Tag="report"/>
+     <Button Style="{StaticResource StationMenu}" Background="#71D3FF" Content="警報觸發選擇" Click="Navigate" Tag="triggers"/>
+     <Button Style="{StaticResource StationMenu}" Background="#18C6FF" Content="機組操作" Click="Navigate" Tag="control" x:Name="ControlButton" IsEnabled="False"/>
+     <Button Style="{StaticResource StationMenu}" Background="#C1B5F9" Content="操作稽核" Click="Navigate" Tag="audit" x:Name="AuditButton" IsEnabled="False"/>
+     <Button Style="{StaticResource StationMenu}" Background="#D0C4F4" Content="帳號管理" Click="Navigate" Tag="accounts" x:Name="AccountsButton" Visibility="Collapsed"/>
+     <Button Style="{StaticResource StationMenu}" Background="#E2B5D2" Content="警報定值" Click="Navigate" Tag="limits" Visibility="{Binding Visibility, ElementName=AccountsButton}"/>
+    </StackPanel>
+   </Border>
+   <Border DockPanel.Dock="Bottom" Height="40" Background="#252329" Padding="16,0">
+    <DockPanel TextElement.Foreground="White">
+     <TextBlock DockPanel.Dock="Right" Text="本機模擬   /   01" Foreground="#D4CDDB"/>
      <TextBlock Text="{Binding Status}" FontWeight="Bold"/>
-     <TextBlock x:Name="Feedback" Margin="22,0,0,0" Foreground="#7E301E" TextTrimming="CharacterEllipsis"/>
+     <TextBlock x:Name="Feedback" Margin="22,0,0,0" Foreground="#FFCA94" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
    </Border>
-   <Border DockPanel.Dock="Bottom" Height="46" Background="White" Padding="18,0">
+   <Border DockPanel.Dock="Bottom" Height="46" Background="#F5F5F5" Padding="12,0">
     <DockPanel>
-     <Button x:Name="AlarmCount" Click="Navigate" Tag="alarm" Content="警報載入中"/>
+     <Button x:Name="LoginButton" Content="登入" Click="Account" DockPanel.Dock="Right" Background="#CDEFFF"/>
+     <TextBlock x:Name="Identity" MaxWidth="320" TextTrimming="CharacterEllipsis" DockPanel.Dock="Right" Margin="8,0,12,0" Text="訪客　唯讀"/>
+     <Button x:Name="AlarmCount" Click="Navigate" Tag="alarm" Content="警報載入中" Background="#FFD2E5"/>
      <TextBlock x:Name="Ticker" Margin="12,0" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
    </Border>
    <Grid>
-   <Grid x:Name="Home" Margin="12,8">
+   <local:PlantView x:Name="Home"/>
+   <local:ContactsView x:Name="Contacts" Visibility="Collapsed"/>
+   <DockPanel x:Name="DiHistory" Visibility="Collapsed" Margin="25,20">
+    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Title}" Foreground="White" Text="DI 接點紀錄　／　臺灣時間"/>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,20,0,20" Height="38">
+     <StackPanel.Resources>
+      <Style TargetType="DatePicker">
+       <Setter Property="Width" Value="165"/><Setter Property="VerticalAlignment" Value="Center"/>
+       <Setter Property="SelectedDateFormat" Value="Short"/>
+      </Style>
+      <Style TargetType="TextBox">
+       <Setter Property="Width" Value="102"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+       <Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="MaxLength" Value="8"/>
+      </Style>
+     </StackPanel.Resources>
+     <TextBlock Text="起始時間　" Foreground="White"/>
+     <DatePicker x:Name="StartDate"/>
+     <TextBox x:Name="StartTime" Text="00:00:00"/>
+     <TextBlock Text="　　 結束時間　" Foreground="White"/>
+     <DatePicker x:Name="EndDate"/>
+     <TextBox x:Name="EndTime" Text="23:59:59"/>
+     <Button Content="查詢" Background="#CDEFFF" Margin="24,0,0,0" Click="QueryDi"/>
+     <Button Content="今天" Click="TodayDi"/>
+    </StackPanel>
+    <TextBlock x:Name="HistoryHint" DockPanel.Dock="Bottom" Margin="0,16,0,0" Foreground="#DEEEFF"/>
+    <ListBox x:Name="EventGroup" Width="210" FontSize="17" SelectedIndex="0" Margin="0,0,8,0">
+     <ListBox.ItemContainerStyle>
+      <Style TargetType="ListBoxItem"><Setter Property="Padding" Value="12,10"/></Style>
+     </ListBox.ItemContainerStyle>
+     <ListBoxItem Content="全部接點"/>
+     <ListBoxItem Content="└ 01　鍋爐站"/>
+     <ListBoxItem Content="└ 02　汽機站"/>
+     <ListBoxItem Content="└ 03　電氣站"/>
+     <ListBoxItem Content="DI_Alarm"/>
+    </ListBox>
+    <DataGrid x:Name="DiEvents" CanUserSortColumns="False">
+     <DataGrid.Columns>
+      <DataGridTextColumn Header="事件時間" Binding="{Binding Time}" Width="205"/>
+      <DataGridTextColumn Header="站別" Binding="{Binding Station}" Width="119"/>
+      <DataGridTextColumn Header="點位" Binding="{Binding Tag}" Width="125"/>
+      <DataGridTextColumn Header="接點名稱" Binding="{Binding Name}" Width="*"/>
+      <DataGridTextColumn Header="動作" Binding="{Binding State}" Width="104"/>
+      <DataGridTextColumn Header="組別" Binding="{Binding Group}" Width="120"/>
+     </DataGrid.Columns>
+    </DataGrid>
+   </DockPanel>
+   <StackPanel x:Name="DiTriggers" Visibility="Collapsed" Margin="30,28" TextElement.Foreground="White">
+    <TextBlock Style="{StaticResource Title}" Text="警報觸發選擇"/>
+    <TextBlock Margin="0,12,0,20" Text="選擇站別並按確定，勾選需要列入 DI_Alarm 的接點。不影響保護邏輯及原有警報。"/>
+    <DockPanel Height="74">
+     <Button x:Name="ConfirmStation" DockPanel.Dock="Right" Content="確定" Click="LoadStation" Background="#CDEFFF" Margin="18,0"/>
+     <UniformGrid x:Name="DiStations" Columns="3" Background="#E9E9E9">
+      <UniformGrid.Resources>
+       <Style TargetType="RadioButton">
+        <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="Foreground" Value="#172033"/><Setter Property="FontSize" Value="18"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+       </Style>
+      </UniformGrid.Resources>
+      <RadioButton Content="01　鍋爐站" IsChecked="True" Checked="ChangeStation"/>
+      <RadioButton Content="02　汽機站" Checked="ChangeStation"/>
+      <RadioButton Content="03　電氣站" Checked="ChangeStation"/>
+     </UniformGrid>
+    </DockPanel>
+    <TextBlock x:Name="DiHint" Margin="0,25,0,15" FontSize="17"/>
+    <UniformGrid x:Name="DiChoices" Columns="3"/>
+    <Button Content="儲存觸發選擇" Click="SaveTriggers" x:Name="SaveDi" IsEnabled="False" Background="#CDEFFF" HorizontalAlignment="Right" Margin="0,26,18,0"/>
+   </StackPanel>
+   <local:CommunicationsView x:Name="Communications" Visibility="Collapsed"/>
+   <Grid x:Name="ValuesPage" Visibility="Collapsed" Margin="12,8">
     <Grid.RowDefinitions><RowDefinition Height="408"/><RowDefinition/></Grid.RowDefinitions>
     <ItemsControl ItemsSource="{Binding Panels}">
      <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

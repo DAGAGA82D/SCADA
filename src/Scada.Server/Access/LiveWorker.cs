@@ -1,20 +1,22 @@
 ﻿using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR;
 using Scada.Server.Acquisition;
+using Scada.Server.Operations;
 using Scada.Server.Storage;
 using Shared;
 
 namespace Scada.Server.Access;
 
 public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEngine alarms, LiveState state, History history,
-    IHubContext<LiveHub> hub, ILogger<LiveWorker> log) : BackgroundService
+    IHubContext<LiveHub> hub, ILogger<LiveWorker> log, Sessions sessions, DiJournal journal) : BackgroundService
 {
     // 磁碟忙碌時最多暫存一分鐘。寫入端不佔用採集迴圈。
-    readonly Channel<Snapshot> pending = Channel.CreateBounded<Snapshot>(60);
+    readonly Channel<(Snapshot Sample, DiEvent[] Events)> pending =
+        Channel.CreateBounded<(Snapshot, DiEvent[])>(60);
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        var writer = SaveHistory(stop);
+        var writer = SaveHistory();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         try
         {
@@ -27,7 +29,8 @@ public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEng
                 state.Latest = sample;
                 try { alarms.Update(sample with { Readings = [..sample.Readings, ..collector.Counters] }); }
                 catch (Exception error) { log.LogError(error, "警報更新失敗"); }
-                if (!pending.Writer.TryWrite(sample))
+                var changes = journal.Detect(sample, sessions.DiSettings);
+                if (!pending.Writer.TryWrite((sample, changes)))
                     log.LogWarning("歷史佇列已滿，略過 {Time}", sample.Timestamp);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 timeout.CancelAfter(TimeSpan.FromSeconds(1));
@@ -48,10 +51,13 @@ public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEng
         }
     }
 
-    async Task SaveHistory(CancellationToken stop)
+    // 不接收取消訊號：關閉時由 TryComplete 結束佇列，先把剩下的資料寫完才離開。
+    async Task SaveHistory()
     {
-        await foreach (var sample in pending.Reader.ReadAllAsync(stop))
+        await foreach (var (sample, changes) in pending.Reader.ReadAllAsync())
         {
+            try { journal.Append(changes); }
+            catch (Exception error) { log.LogError(error, "DI 事件寫入失敗 {Time}", sample.Timestamp); }
             try
             {
                 history.Save(sample);

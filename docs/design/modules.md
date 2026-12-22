@@ -53,7 +53,18 @@ flowchart TB
 | C1 中控畫面 | 顯示資料、接受操作 | 任何安全判斷 | M3 到 M5 |
 | C2 獨立操作站 | 緊急按鈕、教官操作 | 經過 SCADA | M2 |
 
-C2 在 M2 先做簡單可用的版本，到 M4 再與中控畫面統一外觀。
+C2 在 M2 先做簡單可用的版本。原先規劃後續統一兩套畫面的外觀，這次的中控畫面調整只涉及 C1 及其伺服器資料來源。
+
+## 接點與電力報表的實作位置
+
+| 區塊 | 檔案與責任 |
+| --- | --- |
+| B1、B3 | `LiveWorker` 將採集快照交給 `Storage/DiJournal.cs` 比對接點變化。一般點位歷史仍由 `Storage/History.cs` 儲存。 |
+| B3 | `Storage/EnergyReports.cs` 從功率歷史計算分期電量及涵蓋率，同檔的 `MapEnergyReports` 負責註冊查詢路由。 |
+| B5 | `Operations/DiEndpoints.cs` 提供接點查詢及設定入口。`Operations/DiSettings.cs` 檢查工程師權限和站別點位，保存設定與稽核。 |
+| C1 | `PlantView`、`CommunicationsView`、`ContactsView` 共用 `Overview`。站別明細和趨勢各自開窗。`DiMonitoring.cs` 處理設定及紀錄查詢，`ReportsWindow.cs` 負責報表與列印，`EnergyWorkbook.cs` 產生 Excel 活頁簿。 |
+
+介面與計算規則見[系統架構](architecture.md)。操作入口見[操作手冊](../DEMO.md)。
 
 ## 依賴規則
 

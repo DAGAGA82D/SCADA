@@ -5,7 +5,8 @@ $sim=$server=$station=$hmi=$null
 $oldDirectory=$env:HistoryDirectory
 $env:HistoryDirectory=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 function Start-TestSim {Start-Process -FilePath .\src\Plant.Simulator\bin\Debug\net10.0\Plant.Simulator.exe -ArgumentList '--live' -WindowStyle Hidden -PassThru}
-function Start-TestServer {Start-Process -FilePath .\src\Scada.Server\bin\Debug\net10.0\Scada.Server.exe -WindowStyle Hidden -PassThru}
+# 工作目錄與 Start-M3.ps1 相同，伺服器才會讀到 appsettings.json。
+function Start-TestServer {Start-Process -FilePath .\src\Scada.Server\bin\Debug\net10.0\Scada.Server.exe -WorkingDirectory (Join-Path $PWD 'src\Scada.Server') -WindowStyle Hidden -PassThru}
 function Find-Ui($proc,$name){
     $proc.Refresh()
     $window=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
@@ -32,6 +33,9 @@ try{
     Start-Sleep -Seconds 3
     $base='http://127.0.0.1:15030/api'
     if ((Invoke-RestMethod "$base/latest").readings.Count -ne 45) {throw "Missing readings"}
+    # appsettings.json 的 AllowedHosts 生效時，非本機主機名稱會被拒絕。
+    if ((curl.exe -s -o NUL -w '%{http_code}' -H 'Host: example.com' "$base/latest") -ne '400') {throw "AllowedHosts not applied"}
+    Write-Output "OK AllowedHosts"
     Confirm-State '併網運轉'
     Invoke-StationButton '10 ×'
     Invoke-StationButton 'T04　兩台給水泵失效'

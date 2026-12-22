@@ -17,10 +17,12 @@ Directory.CreateDirectory(folder);
 builder.Services.AddSingleton(_ => new History(Path.Combine(folder, "history.db")));
 builder.Services.AddSingleton(_ => new AlarmEngine(folder));
 builder.Services.AddOperations(folder);
+builder.Services.AddSingleton(_ => new DiJournal(folder));
 builder.Services.AddHostedService<LiveWorker>();
 
 var app = builder.Build();
 app.MapHub<LiveHub>("/live");
+app.MapEnergyReports();
 app.MapGet("/api/latest", (LiveState state) =>
     state.Fresh(DateTimeOffset.UtcNow) is { } sample ? Results.Ok(sample) : Results.StatusCode(503));
 app.MapGet("/api/history/{tag}", (string tag, int? minutes, int? limit, History history, LiveState state) =>
@@ -31,6 +33,7 @@ app.MapGet("/api/history/{tag}", (string tag, int? minutes, int? limit, History 
     return Results.Ok(history.Query(tag, DateTimeOffset.UtcNow.AddMinutes(-(minutes ?? 30)), limit ?? 2000));
 });
 app.MapOperations();
+app.MapDigitalInputs();
 app.MapLimits();
 app.MapGet("/api/alarms", (AlarmEngine alarms) => alarms.List());
 foreach (var action in new[] { "ack", "shelve" })

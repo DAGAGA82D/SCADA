@@ -19,7 +19,7 @@ public sealed class AccountsWindow : Window
     {
         FontFamily = new FontFamily("Consolas"), FontSize = 17, VerticalAlignment = VerticalAlignment.Center
     };
-    readonly Button reveal = new() { Content = "按住查看", IsEnabled = false };
+    readonly Button reveal = new() { Content = "按住查看", IsEnabled = false, Background = Brushes.LightBlue };
     string? issued;
     bool busy;
     public bool SessionRevoked { get; private set; }
@@ -31,12 +31,22 @@ public sealed class AccountsWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.FromRgb(239, 242, 245));
-        FontFamily = new FontFamily("Microsoft JhengHei UI");
+        MonitorStyle.Apply(this);
         FontSize = 15;
-        var panel = new StackPanel { Margin = new Thickness(26) };
-        Content = panel;
-        panel.Children.Add(new TextBlock { Text = "管理示範帳號", FontSize = 22, FontWeight = FontWeights.Bold });
+        var root = new StackPanel();
+        Content = root;
+        root.Children.Add(new TextBlock
+        {
+            Text = "管理示範帳號", FontSize = 22, FontWeight = FontWeights.Bold,
+            Background = MonitorStyle.Banner(), Foreground = Brushes.White,
+            TextAlignment = TextAlignment.Center, Padding = new Thickness(16)
+        });
+        var panel = new StackPanel();
+        root.Children.Add(new Border
+        {
+            Background = Brushes.WhiteSmoke, Margin = new Thickness(12),
+            Padding = new Thickness(16, 4, 16, 16), Child = panel
+        });
         panel.Children.Add(new TextBlock { Text = "選擇目標帳號。兩種操作都會登出該帳號的所有工作階段。",
             Margin = new Thickness(0, 14, 0, 4), TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(account);
@@ -45,6 +55,7 @@ public sealed class AccountsWindow : Window
         foreach (bool reset in new[] { false, true })
         {
             var button = new Button { Content = reset ? "重設密碼並解鎖" : "僅解除鎖定",
+                Background = reset ? Brushes.LightPink : Brushes.LightBlue,
                 Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 10, 0) };
             button.Click += async (_, _) =>
             {

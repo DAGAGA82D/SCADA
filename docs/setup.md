@@ -80,6 +80,30 @@ dotnet run --project HelloWpf
 
 畫面應出現一個空白視窗，關閉視窗後程式就結束。測試完可以刪除 `CSharpTest` 資料夾。
 
+## 展示版與測試資料
+
+Windows x64 展示包 `output/SCADA-win-x64.zip` 隨附 .NET 執行環境。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)執行 `.\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
+
+預設資料夾是 `%LOCALAPPDATA%\ScadaDemo`。更換程式目錄或重啟伺服器仍會沿用該資料夾。教官站重置機組會改變模擬狀態，既有帳號、稽核與歷史資料仍保留。
+
+| 檔案 | 用途 |
+| --- | --- |
+| `history.db` | 歷史趨勢與電力報表的來源 |
+| `di.db` | 接點動作、復歸及事件當時的警報分類 |
+| `alarms.db` | 警報狀態變更紀錄 |
+| `operations.db` | 帳號、稽核、類比警報定值與各站 DI 警報觸發選擇 |
+| `accounts.txt` | 首次建立帳號時產生的密碼。妥善保管後移走明文檔，重啟不會重新產生。 |
+
+要從空白資料開始驗收，可在解壓目錄另開 PowerShell 視窗，執行下列指令。每次執行會建立獨立資料夾。測試登入資料也在這個新資料夾，請勿將帳號檔或資料庫放入展示包。
+
+```powershell
+$env:HistoryDirectory = Join-Path $env:LOCALAPPDATA ("ScadaDemo-Test-" + [guid]::NewGuid().ToString("N"))
+Write-Output $env:HistoryDirectory
+.\Start.ps1
+```
+
+若要驗證重啟後資料是否保留，在同一視窗只重跑 `.\Start.ps1`。測試結束後關閉該 PowerShell 視窗，再從一般視窗啟動即可使用原資料。備份時先停止服務，再複製整個資料夾。
+
 ## 常見問題
 
 ### 為什麼 `dotnet --version` 顯示 11，不是 10？
