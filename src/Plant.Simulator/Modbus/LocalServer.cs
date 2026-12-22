@@ -22,7 +22,17 @@ public sealed class LocalServer(int port) : IDisposable
     {
         while (!stop.IsCancellationRequested)
         {
-            var client = await listener.AcceptTcpClientAsync(stop);
+            TcpClient client;
+            try { client = await listener.AcceptTcpClientAsync(stop); }
+            // 連線錯誤只影響那一條連線，不能讓它結束整個程序，否則模型與跳機保護也會跟著停止。
+            // 用戶端在連線建立途中中斷（ConnectionReset）很常見，立即等下一個連線。
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionReset) { continue; }
+            // 其他錯誤可能持續發生，等 50 毫秒再重試，避免迴圈空轉占滿 CPU。
+            catch (SocketException)
+            {
+                await Task.Delay(50, stop);
+                continue;
+            }
             _ = Serve(client, stop);
         }
     }

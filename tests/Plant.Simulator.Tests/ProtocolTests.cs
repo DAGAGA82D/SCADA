@@ -1,5 +1,6 @@
 ﻿using FluentModbus;
 using System.Net;
+using System.Net.Sockets;
 
 public class ProtocolTests
 {
@@ -44,6 +45,34 @@ public class ProtocolTests
         }
     }
 
+    // 用戶端連上後立刻以 RST 中斷，模擬異常斷線。伺服器與模型必須繼續運轉。
+    [Fact]
+    public async Task SurvivesAbortedConnections()
+    {
+        using var server = new LocalServer(0);
+        using var stop = new CancellationTokenSource();
+        var task = server.Run(stop.Token);
+        try
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                using var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+                socket.LingerState = new LingerOption(true, 0); // 關閉時送 RST，而不是正常結束
+                socket.Connect(IPAddress.Loopback, server.Port);
+            }
+            await Task.Delay(300);
+            Assert.False(task.IsCompleted, "伺服器已停止");
+            using var client = new ModbusTcpClient();
+            client.Connect(new IPEndPoint(IPAddress.Loopback, server.Port), ModbusEndianness.BigEndian);
+            Assert.Equal(36000, client.ReadInputRegisters<ushort>(2,0,1)[0]);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await task; } catch (OperationCanceledException) { }
+        }
+    }
+
     [Theory]
     [InlineData(3, 30, 0)]
     [InlineData(4, 350, 1)]
@@ -60,6 +89,42 @@ public class ProtocolTests
         if (fault == 3) Assert.True(plc.PumpB);
         if (fault == 5) Assert.True(plc.Deviation);
         if (fault == 6) Assert.True(plc.VacuumAlarm);
+    }
+
+    // T05 在低負載也要出現偏差警報，且機組不跳機。
+    [Theory]
+    [InlineData(100)]
+    [InlineData(50)]
+    [InlineData(30)]
+    public void FrozenTransmitterAlarmsAtAnyLoad(int loadMW)
+    {
+        var scenario = new Scenario();
+        Assert.Equal(0, scenario.Execute(3, 20, (short)(loadMW * 10)));
+        for (int i = 0; i < 2000 * 10; i++) scenario.Tick(); // 等升降載完成
+        Assert.Equal(0, scenario.Execute(1, 97, 5));
+        bool alarmed = false;
+        for (int i = 0; i < 120 * 10; i++)
+        {
+            scenario.Tick();
+            alarmed |= scenario.Sim.Unit.Plc.Deviation;
+        }
+        var plc = scenario.Sim.Unit.Plc;
+        Assert.True(alarmed);
+        Assert.False(plc.Tripped);
+        Assert.False(plc.PumpAFailed); // 給水已恢復
+        Assert.InRange(scenario.Sim.Unit.Boiler.LevelMm, -20, 20); // 水位已拉回
+    }
+
+    // T05 停水期間若機組跳機，水位不再下降，給水仍必須恢復。
+    [Fact]
+    public void FrozenTransmitterFeedRestoresAfterTrip()
+    {
+        var scenario = new Scenario();
+        Assert.Equal(0, scenario.Execute(1, 97, 5));
+        for (int i = 0; i < 20; i++) scenario.Tick();
+        Assert.Equal(0, scenario.Execute(1, 90, 0));
+        scenario.Tick();
+        Assert.False(scenario.Sim.Unit.Plc.PumpAFailed);
     }
 
     [Fact]

@@ -37,6 +37,66 @@ public class ProtectionTests
         Assert.False(plc.Tripped);
     }
 
+    // 水位三支中壞一支：不跳機，改由其餘兩支判斷，並發出偏差警報。
+    [Fact]
+    public void OneLevelSensorInvalid()
+    {
+        var plc = new VirtualPlc();
+        for (int i = 0; i < 50; i++) plc.Scan(double.NaN, -50, 3600, 10, 20);
+        Assert.False(plc.Tripped);
+        Assert.True(plc.Deviation);
+        Assert.Equal(15, plc.Median); // 剩兩支取平均
+    }
+
+    // 量測失效跳機後，備用泵邏輯仍要繼續運作，不能停在跳機前的狀態。
+    [Fact]
+    public void SparePumpStillStartsAfterInvalidSensorTrip()
+    {
+        var plc = new VirtualPlc { PumpAFailed = true, SteamMPa = double.NaN };
+        for (int i = 0; i < 20; i++) plc.Scan(0, -50, 3600);
+        Assert.Equal(Trip.InvalidSensor, plc.FirstOut);
+        Assert.True(plc.PumpB);
+    }
+
+    // 只剩兩支時偏向安全：任一支越界持續 3 秒就跳機。
+    [Fact]
+    public void TwoSensorsLeftTripOnEither()
+    {
+        var plc = new VirtualPlc();
+        for (int i = 0; i < 29; i++) plc.Scan(double.NaN, -50, 3600, -250, 0);
+        Assert.False(plc.Tripped);
+        plc.Scan(double.NaN, -50, 3600, -250, 0);
+        Assert.Equal(Trip.LowLevel, plc.FirstOut);
+    }
+
+    // 三支都正常時仍是三取二，只有一支越界不跳機。
+    [Fact]
+    public void OneOfThreeLowDoesNotTrip()
+    {
+        var plc = new VirtualPlc();
+        for (int i = 0; i < 100; i++) plc.Scan(-300, -50, 3600, 0, 0);
+        Assert.False(plc.Tripped);
+    }
+
+    [Fact]
+    public void TwoLevelSensorsInvalid()
+    {
+        var plc = new VirtualPlc();
+        plc.Scan(double.NaN, -50, 3600, double.NaN, 0);
+        Assert.Equal(Trip.InvalidSensor, plc.FirstOut);
+    }
+
+    // 主汽壓量測失效時，控制器要安全跳機，而不是讓程式丟出例外。
+    [Fact]
+    public void InvalidPressureTripsSafely()
+    {
+        var u = new UnitModel();
+        u.Step(pressureNoiseMPa: double.NaN);
+        for (int i = 0; i < 100; i++) u.Step();
+        Assert.Equal(Trip.InvalidSensor, u.Plc.FirstOut);
+        Assert.Equal(0, u.Fuel);
+    }
+
     [Fact]
     public void T06_Vacuum()
     {
@@ -60,8 +120,9 @@ public class ProtectionTests
     [Fact]
     public void T07_Rejection()
     {
+        // 只讓斷路器自己打開，跳機必須由控制器偵測後觸發。
         var u = new UnitModel();
-        u.Plc.Latch(Trip.Breaker);
+        u.Plc.BreakerOpen = true;
         double peak = 0;
         for (int i = 0; i < 100; i++)
         {
@@ -69,6 +130,7 @@ public class ProtectionTests
             peak = Math.Max(peak, u.Turbine.SpeedRpm);
             Assert.True(u.Turbine.SpeedRpm < 3960);
         }
+        Assert.Equal(Trip.Breaker, u.Plc.FirstOut);
         Assert.True(peak > 3600);
         Assert.True(u.Turbine.SpeedRpm < peak);
         Assert.True(u.Turbine.ValvePercent < 0.01);

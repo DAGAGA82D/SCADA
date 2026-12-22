@@ -4,7 +4,7 @@ public sealed class Scenario
 {
     public int Speed { get; private set; } = 1;
     public Simulation Sim { get; private set; } = new();
-    int interruption;
+    bool feedHold;
     bool vacuumLoss;
 
     public void Tick()
@@ -12,8 +12,14 @@ public sealed class Scenario
         var plc = Sim.Unit.Plc;
         if (vacuumLoss) plc.CondenserKPa = Math.Min(26, plc.CondenserKPa + Dynamics.Dt);
         Sim.Tick();
-        if (interruption > 0 && --interruption == 0)
+        // T05：真實水位比卡住的讀值低 80 mm 才恢復給水。依水位差而不是固定秒數，
+        // 低負載時水位下降較慢，也一定會超過 50 mm 的偏差警報門檻。
+        // 若中途跳機，蒸汽停止、水位不再下降，因此跳機時也要恢復。
+        if (feedHold && (plc.Tripped || Sim.Unit.Boiler.LevelMm <= plc.SensorA - 80))
+        {
             plc.PumpAFailed = plc.PumpBFailed = false;
+            feedHold = false;
+        }
     }
 
     public int Execute(int station, int code, short value)
@@ -22,43 +28,55 @@ public sealed class Scenario
         var p = u.Plc;
         if (code == 90 && value == 0)
         {
-            p.Latch(station switch { 1 => Trip.ManualFuel, 2 => Trip.ManualTurbine, _ => Trip.Breaker });
+            p.Latch(station switch { 1 => Trip.ManualFuel, 2 => Trip.ManualTurbine, _ => Trip.ManualBreaker });
             return 0;
         }
         if (station == 1 && code == 99 && value == 0)
         {
             Sim = new Simulation();
-            interruption = 0;
+            feedHold = false;
             vacuumLoss = false;
             Speed = 1;
             return 0;
         }
-        if (p.Tripped) return 2;
-        if (station == 1 && code is >= 20 and <= 23) return u.SetBoiler(code, value) ? 0 : 1;
-        if (station == 3 && code == 20) return u.SetLoad(value / 10.0) ? 0 : 1;
-        if (station != 1) return 3;
-        if (code == 98)
+        // 倍速是教官功能，不是機組指令，跳機後仍可切換。
+        if (station == 1 && code == 98)
         {
             if (value is not (1 or 5 or 10)) return 1;
             Speed = value;
             return 0;
         }
-        if (code != 97) return 3;
+        if (p.Tripped) return 2;
+        // 指令碼即設定值回讀位址，參數依點位表倍率換回工程值。
+        if (station == 1 && code is >= 20 and <= 23)
+        {
+            bool accepted = code switch
+            {
+                20 => u.SetLevel(value / 10.0),
+                21 => u.SetPressure(value / 100.0),
+                22 => u.SetTemperature(value / 10.0),
+                _ => u.SetOxygen(value / 100.0)
+            };
+            return accepted ? 0 : 1;
+        }
+        if (station == 3 && code == 20) return u.SetLoad(value / 10.0) ? 0 : 1;
+        if (station != 1 || code != 97) return 3;
         switch (value)
         {
             case 3: case 4: case 5:
                 if (p.PumpAFailed || p.FreezeA) return 2;
                 p.PumpAFailed = true;
                 p.PumpBFailed = value != 3;
-                // T05 暫停給水十秒，讓真實水位離開卡住的讀值。
+                // T05 卡住傳送器 A，並暫停給水，讓真實水位離開卡住的讀值。
                 if (value == 5)
                 {
                     p.FreezeA = true;
-                    interruption = 10 * SimulationClock.StepsPerSecond;
+                    feedHold = true;
                 }
                 break;
             case 6: vacuumLoss = true; break;
-            case 7: p.Latch(Trip.Breaker); break;
+            // 只打開斷路器，由控制器在下一次掃描偵測並跳機。
+            case 7: p.BreakerOpen = true; break;
             default: return 1;
         }
         return 0;

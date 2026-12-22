@@ -10,7 +10,7 @@ public partial class MainWindow : Window
 {
     static readonly string[] Causes = ["正常", "汽鼓水位過低", "汽鼓水位過高", "爐膛高壓", "爐膛低壓",
         "失去火焰", "送風機停止", "引風機停止", "燃氣低壓", "汽機超速", "冷凝器高壓", "油壓過低",
-        "振動過大", "發電機保護", "手動燃料跳脫", "手動汽機跳脫", "斷路器開啟", "量測失效"];
+        "振動過大", "發電機保護", "手動燃料跳脫", "手動汽機跳脫", "斷路器意外開啟", "量測失效", "手動斷路器跳脫"];
     readonly CancellationTokenSource stop = new();
     bool sending;
     ushort sequence = (ushort)Random.Shared.Next(1,65535);

@@ -4,14 +4,17 @@ public enum Trip
 {
     None, LowLevel, HighLevel, FurnaceHigh, FurnaceLow, FlameLost, ForcedFan,
     InducedFan, GasLow, Overspeed, CondenserHigh, OilLow, Vibration,
-    Generator, ManualFuel, ManualTurbine, Breaker, InvalidSensor
+    Generator, ManualFuel, ManualTurbine, Breaker, InvalidSensor, ManualBreaker
 }
 
 public sealed class VirtualPlc
 {
-    public bool PumpAFailed, PumpBFailed, FreezeA, GeneratorFault;
+    public bool PumpAFailed, PumpBFailed, FreezeA, GeneratorFault, BreakerOpen;
     public bool Flame = true, ForcedFan = true, InducedFan = true;
     public double CondenserKPa = 6, OilMPa = 0.12, GasKPa = 200, VibrationUm = 45;
+    // 主汽壓量測輸入（含雜訊），以及最後一次有效的讀值，供汽壓控制使用。
+    public double SteamMPa = 10;
+    public double ValidSteamMPa { get; private set; } = 10;
     public bool PumpB { get; private set; }
     public bool BackupOil => OilMPa < 0.08;
     public bool Deviation { get; private set; }
@@ -37,26 +40,33 @@ public sealed class VirtualPlc
 
     public void Scan(double level, double furnacePa, double rpm, double? sensorB = null, double? sensorC = null)
     {
-        if (!FreezeA) SensorA = level;
-        double b = sensorB ?? level, c = sensorC ?? level;
-        if (!double.IsFinite(SensorA) || !double.IsFinite(b) || !double.IsFinite(c)
-            || !double.IsFinite(furnacePa) || !double.IsFinite(rpm) || !double.IsFinite(GasKPa)
-            || !double.IsFinite(CondenserKPa) || !double.IsFinite(OilMPa) || !double.IsFinite(VibrationUm))
-        {
-            Latch(Trip.InvalidSensor);
-            return;
-        }
-
-        // 三取二：中值越界代表至少兩支傳送器在同一側越界。
-        Median = Math.Clamp(SensorA, Math.Min(b, c), Math.Max(b, c));
-        bool mismatch = Math.Abs(SensorA - Median) > 50 || Math.Abs(b - Median) > 50 || Math.Abs(c - Median) > 50;
-        deviationTicks = mismatch ? deviationTicks + 1 : 0;
-        Deviation = deviationTicks >= 5 * SimulationClock.StepsPerSecond;
+        // 備用泵只看泵的狀態，放在量測檢查之前，量測失效時仍會照常啟動。
         pumpTicks = PumpAFailed ? pumpTicks + 1 : 0;
         PumpB = pumpTicks >= 2 * SimulationClock.StepsPerSecond && !PumpBFailed;
 
-        Check(Trip.LowLevel, Median <= -250, 3);
-        Check(Trip.HighLevel, Median >= 250, 3);
+        if (!FreezeA) SensorA = level;
+        double[] valid = new[] { SensorA, sensorB ?? level, sensorC ?? level }.Where(double.IsFinite).ToArray();
+        // 水位要有兩支以上可用；其他保護量測只有一支，壞了就無法判斷，一律跳機。
+        if (valid.Length < 2 || !double.IsFinite(SteamMPa)
+            || !double.IsFinite(furnacePa) || !double.IsFinite(rpm) || !double.IsFinite(GasKPa)
+            || !double.IsFinite(CondenserKPa) || !double.IsFinite(OilMPa) || !double.IsFinite(VibrationUm))
+        {
+            Latch(Trip.InvalidSensor); // 量測值保留上一次的有效值，控制迴路不會拿到無效數字
+            return;
+        }
+        ValidSteamMPa = SteamMPa;
+
+        // 控制用水位：三支取中值，只剩兩支取平均。
+        Median = valid.Length == 3 ? valid.Order().ElementAt(1) : valid.Average();
+        // 有一支失效也算偏差，讓操作員知道要找儀控人員。
+        bool mismatch = valid.Length < 3 || valid.Any(v => Math.Abs(v - Median) > 50);
+        deviationTicks = mismatch ? deviationTicks + 1 : 0;
+        Deviation = deviationTicks >= 5 * SimulationClock.StepsPerSecond;
+
+        // 三支都正常時要兩支越界才跳機（三取二）；只剩兩支時一支越界就跳機，偏向安全。
+        int needed = valid.Length == 3 ? 2 : 1;
+        Check(Trip.LowLevel, valid.Count(v => v <= -250) >= needed, 3);
+        Check(Trip.HighLevel, valid.Count(v => v >= 250) >= needed, 3);
         Check(Trip.FurnaceHigh, furnacePa >= 2500, 2);
         Check(Trip.FurnaceLow, furnacePa <= -2500, 2);
         Check(Trip.FlameLost, !Flame, 2);
@@ -68,5 +78,6 @@ public sealed class VirtualPlc
         Check(Trip.OilLow, OilMPa <= 0.05, 1);
         Check(Trip.Vibration, VibrationUm >= 250, 2);
         Check(Trip.Generator, GeneratorFault);
+        Check(Trip.Breaker, BreakerOpen);
     }
 }
