@@ -14,6 +14,7 @@ public partial class MainWindow
     internal DateTimeOffset sessionEnds; // 伺服器的登入期限是 8 小時，本機同步計時
     Snapshot? latest;
     bool busy;
+    const string WaitText = "請等待目前的操作完成。";
     bool CanOperate => session?.Role is "Operator" or "Supervisor";
     string TagName => (string)((ComboBoxItem)Target.SelectedItem).Tag;
     bool IsPump => TagName.StartsWith("BFP-");
@@ -66,7 +67,7 @@ public partial class MainWindow
             case "control" when CanOperate: Page(ControlPage); break;
             // 切到需要查詢的頁面前，先等目前的操作完成，否則會看到空白頁。
             case "events" or "triggers" or "audit" when busy:
-                Feedback.Text = "請等待目前的操作完成。";
+                Feedback.Text = WaitText;
                 break;
             case "audit" when AuditButton.IsEnabled:
                 Page(AuditPage);
@@ -153,7 +154,7 @@ public partial class MainWindow
         try
         {
             await work();
-            if (Feedback.Text == "等待伺服器回應…") Feedback.Text = "";
+            if (Feedback.Text is "等待伺服器回應…" or WaitText) Feedback.Text = "";
         }
         catch (Exception ex)
         {

@@ -43,8 +43,8 @@ public static class EnergyReports
         {
             var left = previous;
             previous = point;
-            if (left?.Quality != Quality.Good || point.Quality != Quality.Good ||
-                left.Value is not double powerMW || point.Value is null) continue;
+            // 只要求前一筆有效。後一筆即使失效，在那之前每秒都有採集到，功率仍維持前一筆的值。
+            if (left?.Quality != Quality.Good || left.Value is not double powerMW) continue;
             var seconds = (point.Timestamp - left.Timestamp).TotalSeconds;
             if (seconds is <= 0 or > 63) continue;
             while (index < count && left.Timestamp >= boundaries[index + 1]) index++;

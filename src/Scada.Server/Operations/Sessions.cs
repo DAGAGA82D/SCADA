@@ -21,7 +21,7 @@ public sealed partial class Sessions
         connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(folder, "operations.db"),
-            Pooling = false
+            Pooling = false, DefaultTimeout = 5 // 資料庫被鎖住時，最多等 5 秒就回報失敗
         }.ToString();
         using var db = Open();
         using var transaction = db.BeginTransaction();
@@ -189,7 +189,8 @@ public sealed partial class Sessions
     }
 
     // 指令執行到一半可能登出，由呼叫端傳入開始時的角色，紀錄才找得到操作者。
-    internal void LogAs(string? role, string action, string result, string? tag, double? oldValue, double? newValue)
+    internal void LogAs(string? role, string action, string result,
+        string? tag = null, double? oldValue = null, double? newValue = null)
         => Append(role ?? "", role ?? "", action, result, tag, oldValue, newValue);
 
     void Append(string user, string role, string action, string result,

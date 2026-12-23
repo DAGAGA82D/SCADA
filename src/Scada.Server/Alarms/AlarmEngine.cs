@@ -28,8 +28,19 @@ public sealed partial class AlarmEngine
     // 超過 3 秒沒有成功判斷警報時，清單不可信，查詢端必須回報失效而不是「沒有警報」。
     public bool IsCurrent
     {
-        get { lock (gate) return clock.GetUtcNow() - lastUpdate < TimeSpan.FromSeconds(3); }
+        get
+        {
+            // 尚未判斷過時 age 為 null，比較結果是 false。負值表示系統時鐘被往回調，同樣不可信。
+            lock (gate)
+            {
+                var age = clock.GetUtcNow() - lastUpdate;
+                return age >= TimeSpan.Zero && age < TimeSpan.FromSeconds(3);
+            }
+        }
     }
+
+    // 大於 0 表示警報資料庫目前寫不進去，由 LiveWorker 寫入伺服器紀錄。
+    public int UnsavedCount { get { lock (gate) return unsaved.Count; } }
 
     void SaveBacklog()
     {

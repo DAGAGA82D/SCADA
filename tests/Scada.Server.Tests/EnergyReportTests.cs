@@ -46,7 +46,18 @@ public sealed class EnergyReportTests : IDisposable
     }
 
     [Fact]
-    public void InvalidSamplesAndGapsAreNotBridgedButZeroPowerCountsAsCoverage()
+    public void SteadyPowerBeforeStationLossIsFullyCounted()
+    {
+        for (int second = 0; second < 55; second++) Save(second, 100);
+        Save(55, null, Quality.Bad);
+        Save(65, 100);
+        var hour = Report(3, 1, "day")[0];
+        Assert.Equal(100 * 55 * 1000 / 3600d, hour.KWh!.Value, 6);
+        Assert.Equal(55d, hour.CoveredSeconds); // 失聯期間不補值
+    }
+
+    [Fact]
+    public void ValueIsHeldUntilNextSampleOnlyWhenValidAndZeroPowerCountsAsCoverage()
     {
         Save(0, 90);
         Save(1, null, Quality.Bad);
@@ -59,11 +70,12 @@ public sealed class EnergyReportTests : IDisposable
         Save(7260, -6);
         var day = Report(3, 1, "day");
         Assert.Equal(24, day.Length);
-        Assert.Equal(63d, day[0].CoveredSeconds);
-        Assert.Equal(0d, day[0].KWh);
+        // 0–1 秒 90 MW、2–3 秒 80 MW（到失效為止都有採集到），4–67 秒為 0 MW。
+        Assert.Equal(65d, day[0].CoveredSeconds);
+        Assert.Equal(170 * 1000 / 3600d, day[0].KWh!.Value, 6);
         Assert.Null(day[1].KWh);
         Assert.Equal(-100d, day[2].KWh);
-        Assert.Equal(-100d, day[2].CumulativeKWh);
+        Assert.Equal(170 * 1000 / 3600d - 100, day[2].CumulativeKWh!.Value, 6);
     }
 
     [Fact]

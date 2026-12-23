@@ -108,7 +108,10 @@ public sealed class AlarmTests : IDisposable
             using var command = db.CreateCommand();
             command.CommandText = "BEGIN IMMEDIATE"; // 佔住寫入鎖，模擬磁碟忙碌或檔案被鎖住
             command.ExecuteNonQuery();
-            Tick(Signal("XS-101", 1), Level(150));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Tick(Signal("XS-101", 1), Signal("XS-201", 1), Level(150));
+            // 三筆警報只等一次逾時（約 1 秒），否則採集會被拖到超過 3 秒失效。
+            Assert.InRange(watch.Elapsed.TotalSeconds, 0, 2.5);
             var trip = Assert.Single(engine.List(), a => a.Tag == "XS-101");
             Assert.Contains(engine.List(), a => a.Tag == "LT-101");
             // 操作員的確認若無法留下紀錄，就不能生效。
@@ -118,9 +121,11 @@ public sealed class AlarmTests : IDisposable
             command.CommandText = "ROLLBACK";
             command.ExecuteNonQuery();
         }
-        Tick(Signal("XS-101", 1), Level(150));
+        Assert.Equal(3, engine.UnsavedCount);
+        Tick(Signal("XS-101", 1), Signal("XS-201", 1), Level(150));
+        Assert.Equal(0, engine.UnsavedCount);
         Assert.Equal(engine.List(), new AlarmEngine(folder, clock).List());
-        Assert.Equal(2, engine.List().Length);
+        Assert.Equal(3, engine.List().Length);
     }
 
     [Fact]
@@ -131,6 +136,29 @@ public sealed class AlarmTests : IDisposable
         Assert.True(engine.IsCurrent);
         clock.Now = clock.Now.AddSeconds(2);
         Assert.False(engine.IsCurrent);
+        clock.Now = clock.Now.AddHours(-1); // 系統時鐘被往回調
+        Assert.False(engine.IsCurrent);
+    }
+
+    [Fact]
+    public async Task RejectedLimitRequestDoesNotBlockAlarmsWhileAuditIsLocked()
+    {
+        var sessions = new Sessions(folder);
+        Tick(Level(0));
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(folder, "operations.db"), Pooling = false }.ToString());
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "BEGIN IMMEDIATE";
+        command.ExecuteNonQuery();
+        var rejected = Task.Run(() => engine.Configure(new DefaultHttpContext(), sessions, new("LT-101.L", -120)));
+        await Task.Delay(300);
+        var listing = Task.Run(engine.List);
+        bool answered = await Task.WhenAny(listing, Task.Delay(1000)) == listing;
+        command.CommandText = "ROLLBACK";
+        command.ExecuteNonQuery();
+        Assert.Equal(401, await rejected);
+        Assert.True(answered, "警報清單被稽核寫入卡住");
     }
 
     [Fact]

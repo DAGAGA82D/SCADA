@@ -264,11 +264,18 @@ try {
     }
 
     Invoke-Key $main $byName '接點紀錄'
-    foreach ($key in '查詢', '今天') {
-        Test-Key "接點紀錄 $key" {
-            Invoke-Key $main $byName $key
-            Wait-Until { (Find-One $main $byId 'HistoryHint').Current.Name -match '[1-9]\d* 筆' }
+    # 進入頁面時已自動查詢今天，因此先查昨天，再按「今天」，結果的日期改變才算按鍵有作用。
+    $today = [DateTime]::UtcNow.AddHours(8).Date
+    Test-Key '接點紀錄 查詢' {
+        foreach ($id in 'StartDate', 'EndDate') {
+            (Find-One $main $byId $id).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($today.AddDays(-1).ToShortDateString())
         }
+        Invoke-Key $main $byName '查詢'
+        Wait-Until { (Find-One $main $byId 'HistoryHint').Current.Name -match "$($today.AddDays(-1).ToString('yyyy-MM-dd')) 00:00:00.*\d+ 筆" }
+    }
+    Test-Key '接點紀錄 今天' {
+        Invoke-Key $main $byName '今天'
+        Wait-Until { (Find-One $main $byId 'HistoryHint').Current.Name -match "$($today.ToString('yyyy-MM-dd')) 00:00:00.*[1-9]\d* 筆" }
     }
     foreach ($group in '└ 01　鍋爐站', '└ 02　汽機站', '└ 03　電氣站', 'DI_Alarm', '全部接點') {
         Test-Key "接點紀錄 篩選 $group" {
@@ -281,7 +288,15 @@ try {
     Test-Key '歷史趨勢 查詢與匯出 CSV' {
         Invoke-Key $main $byName '歷史趨勢'
         $d = Get-Dialog '歷史趨勢　/　台灣時間'
+        # 開窗時已自動查詢。先取消一個點位清掉結果，按查詢後結果重新出現才算有作用。
+        $point = Wait-Until { $e = Find-One $d $byName 'LT-101　汽鼓水位'; if ($e -and $e.Current.IsEnabled) { $e } }
+        $point.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).RemoveFromSelection()
+        $null = Wait-Until { Find-One $d $byName '選項已變更，請按查詢更新趨勢' }
         Invoke-Key $d $byName '查詢'
+        $null = Wait-Until {
+            $texts = $d.FindAll($Scope::Descendants, (Get-Match $AE::ControlTypeProperty ([System.Windows.Automation.ControlType]::Text)))
+            @($texts | Where-Object { $_.Current.Name -match '^[1-9]\d* 筆　每點最多' }).Count
+        }
         Invoke-Key $d $byName '匯出 CSV'
         Save-NativeFile "$folder\t.csv"
         $null = Wait-Until { (Test-Path "$folder\t.csv") -and (Get-Content "$folder\t.csv" -Encoding UTF8).Count -gt 1 }
@@ -375,8 +390,11 @@ try {
     Test-Key '操作稽核與重新整理' {
         Invoke-Key $main $byId 'AuditButton'
         $null = Wait-Until { Find-One $main $byName '200 控制器已接受，回讀一致' }
+        # 先產生一筆新的拒絕紀錄，按重新整理後看得到才算有作用。
+        if (Find-One $main $byName '查閱警報定值') { throw '測試前就有這筆紀錄' }
+        $null = curl.exe -s "$base/limits"
         Invoke-Key $main $byName '重新整理'
-        Wait-Until { Find-One $main $byName '200 控制器已接受，回讀一致' }
+        Wait-Until { Find-One $main $byName '查閱警報定值' }
     }
     Disconnect-Role
 

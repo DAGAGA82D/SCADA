@@ -76,26 +76,32 @@ public sealed partial class AlarmEngine
 
     internal int Configure(HttpContext context, Sessions sessions, LimitRequest request)
     {
+        string? role = sessions.Role(context);
+        string key = request.Key ?? "";
+        LimitSetting? item;
+        lock (gate) settings.TryGetValue(key, out item);
+        int status = role != "Engineer" ? (role == null ? 401 : 403) : Apply(role, key, item, request.Value);
+        // 拒絕紀錄在警報鎖外寫入。若拿著鎖等資料庫，未登入的要求就能讓警報判斷停住。
+        if (status != 200)
+            sessions.LogAs(role, LimitAction(key, item, request.Value), $"{status} 拒絕", key, (double?)item?.Value, (double?)request.Value);
+        return status;
+    }
+
+    static string LimitAction(string key, LimitSetting? item, decimal? value) => $"警報定值 {key}  {item?.Value} → {value}";
+
+    int Apply(string role, string key, LimitSetting? item, decimal? requested)
+    {
         lock (gate)
         {
-            string? role = sessions.Role(context);
-            string key = request.Key ?? "";
-            settings.TryGetValue(key, out var item);
-            string action = $"警報定值 {key}  {item?.Value} → {request.Value}";
-            int Reject(int status)
-            {
-                sessions.Log(context, action, $"{status} 拒絕", key, (double?)item?.Value, (double?)request.Value);
-                return status;
-            }
-            if (role != "Engineer") return Reject(role == null ? 401 : 403);
-            if (item == null || request.Value is not decimal value || value < item.Min || value > item.Max)
-                return Reject(400);
+            if (item == null || requested is not decimal value || value < item.Min || value > item.Max) return 400;
+            item = settings[key]; // 以鎖內的最新值為準
+            string action = LimitAction(key, item, value);
             bool high = key.EndsWith(".H", StringComparison.Ordinal);
             decimal band = (item.Max - item.Min) / 100;
             // 須留出 1% 恢復死區，且雙限不能同時成立。
-            if (high ? value < item.Min + band : value > item.Max - band) return Reject(400);
+            if (high ? value < item.Min + band : value > item.Max - band) return 400;
             if (settings.TryGetValue(key[..^1] + (high ? "L" : "H"), out var other)
-                && (high ? value - other.Value : other.Value - value) < band) return Reject(400);
+                && (high ? value - other.Value : other.Value - value) < band) return 400;
 
             // 設定值及成功稽核共用同一交易。任一寫入失敗，不套用新值。
             using var db = new SqliteConnection(settingsDb);

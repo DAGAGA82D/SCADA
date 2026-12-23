@@ -31,6 +31,8 @@ public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEng
                 state.Latest = sample;
                 try { alarms.Update(sample with { Readings = [..sample.Readings, ..collector.Counters] }); }
                 catch (Exception error) { log.LogError(error, "警報更新失敗"); }
+                if (alarms.UnsavedCount is > 0 and var unsaved)
+                    log.LogWarning("警報資料庫無法寫入，{Count} 筆紀錄待補寫", unsaved);
                 var changes = journal.Detect(sample, sessions.DiSettings);
                 if (!pending.Writer.TryWrite((sample, changes)))
                     log.LogWarning("歷史佇列已滿，略過 {Time}", sample.Timestamp);

@@ -25,9 +25,17 @@ public static class AlarmEndpoints
                 try
                 {
                     // 先留下是誰要做什麼，再改變警報。之後任何一步失敗，都查得到操作者。
-                    sessions.Log(context, label, "準備執行");
+                    sessions.LogAs(role, label, "準備執行");
+                    // 等待稽核寫入時，登入可能已失效，或畫面已放棄並顯示「結果未知」，這時不可再執行。
+                    int? cancelled = sessions.Role(context) != role ? 401 :
+                        context.RequestAborted.IsCancellationRequested ? 409 : null;
+                    if (cancelled is int code)
+                    {
+                        sessions.LogAs(role, label, $"{code} 登入失效或要求已取消，未執行");
+                        return Results.StatusCode(code);
+                    }
                     bool ok = action == "ack" ? alarms.Ack(request.Id) : alarms.Shelve(request.Id, request.Minutes);
-                    sessions.Log(context, label, ok ? "成功" : "拒絕");
+                    sessions.LogAs(role, label, ok ? "成功" : "拒絕");
                     return ok ? Results.NoContent() : Results.BadRequest();
                 }
                 catch (SqliteException) { return Results.StatusCode(503); }

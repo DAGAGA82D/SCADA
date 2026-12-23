@@ -216,6 +216,31 @@ public sealed class OperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task CommandIsNotSentWhenLoginExpiresAndAuditKeepsOperator()
+    {
+        using var controller = new TcpListener(IPAddress.Loopback, 0);
+        controller.Start();
+        var commands = new CommandService(((IPEndPoint)controller.LocalEndpoint).Port);
+        var clock = new TestClock();
+        var sessions = new Sessions(folder, clock);
+        var alarms = new AlarmEngine(folder);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
+        var state = new LiveState { Latest = new(DateTimeOffset.UtcNow,
+            [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
+        using var db = OpenOperations();
+        Run(db, "BEGIN IMMEDIATE");
+        var task = Task.Run(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        await Task.Delay(500);
+        clock.Now = clock.Now.AddHours(8); // 等待稽核期間登入到期
+        Run(db, "ROLLBACK");
+        var (status, _) = await task;
+        Assert.Equal(401, status);
+        Assert.False(controller.Pending());
+        Assert.Contains(sessions.Recent(), r => r.Role == "Operator" && r.Result == "401 登入已失效，未送出");
+    }
+
+    [Fact]
     public async Task AlarmActionAlwaysLeavesOperatorRecord()
     {
         var builder = WebApplication.CreateBuilder();
@@ -229,9 +254,21 @@ public sealed class OperationsTests : IDisposable
         var sessions = app.Services.GetRequiredService<Sessions>();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         client.DefaultRequestHeaders.Authorization = new("Bearer", sessions.Login(Account("Supervisor"))!.Token);
+        // 尚未判斷過警報時，不能回傳空清單讓人以為沒有警報。
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/alarms")).StatusCode);
         alarms.Update(new(DateTimeOffset.UtcNow, [new("XS-101", 1, 1, "", Quality.Good, 0, 1)]));
         var id = Assert.Single(alarms.List()).Id;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/alarms")).StatusCode);
         using var db = OpenOperations();
+        // 畫面等不到回應而放棄後，這次確認不得在稍後生效。
+        Run(db, "BEGIN IMMEDIATE");
+        using (var giveUp = new CancellationTokenSource(500))
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id), giveUp.Token));
+        await Task.Delay(300);
+        Run(db, "ROLLBACK");
+        await Task.Delay(700);
+        Assert.Equal("未確認", Assert.Single(alarms.List()).State);
         // 稽核完全寫不進去：警報狀態不得改變。
         Run(db, "CREATE TRIGGER broken BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'test'); END");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id))).StatusCode);
