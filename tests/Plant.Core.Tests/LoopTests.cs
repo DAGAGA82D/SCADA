@@ -109,6 +109,40 @@ public class LoopTests
         Assert.Throws<ArgumentOutOfRangeException>(() => unit.Step(heatingValue: heatingValue));
     }
 
+    // 執行機構偏差無效時，要在指定當下報錯並保留舊值，模型仍可繼續運算。
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(-1.6)] // 低於三者的下限
+    [InlineData(2.1)]  // 高於三者的上限
+    public void RejectsInvalidActuatorBias(double invalid)
+    {
+        var unit = new UnitModel { SprayBias = 0.3, DraftBias = 0.02, AirScale = 0.97 };
+        Assert.Throws<ArgumentOutOfRangeException>(() => unit.SprayBias = invalid);
+        Assert.Throws<ArgumentOutOfRangeException>(() => unit.DraftBias = invalid);
+        Assert.Throws<ArgumentOutOfRangeException>(() => unit.AirScale = invalid);
+        Assert.Equal(0.3, unit.SprayBias);
+        Assert.Equal(0.02, unit.DraftBias);
+        Assert.Equal(0.97, unit.AirScale);
+        unit.Step();
+        Assert.Equal(1, unit.Clock.Steps);
+    }
+
+    // 上下限本身可用，且模型以極端值運算仍是有限值。送風倍率不可為負。
+    [Theory]
+    [InlineData(-1, -1.5, 0)]
+    [InlineData(1, 1.5, 2)]
+    public void AcceptsActuatorBiasLimits(double spray, double draft, double air)
+    {
+        var unit = new UnitModel { SprayBias = spray, DraftBias = draft, AirScale = air };
+        for (int i = 0; i < 1000; i++) unit.Step();
+        Assert.True(double.IsFinite(unit.Boiler.TemperatureC));
+        Assert.True(double.IsFinite(unit.Boiler.FurnacePa));
+        Assert.True(double.IsFinite(unit.Boiler.OxygenPercent));
+        Assert.Throws<ArgumentOutOfRangeException>(() => unit.AirScale = -0.01);
+    }
+
     // 有蒸汽流量前饋時，給水跟著蒸汽變化，不必等水位偏離才修正。
     [Fact]
     public void SteamFeedForwardHoldsLevelDuringRamp()
