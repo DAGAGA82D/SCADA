@@ -113,6 +113,8 @@ CI（持續整合）是每次推送程式碼後，由 GitHub 自動建置與測�
 | `.github/workflows/ci.yml` | 推送 `main` 或開 PR | 檢查套件弱點、Release 建置、全部單元測試。手動觸發時加跑四支桌面 UI 測試 |
 | `.github/workflows/release.yml` | 推送 `v1.2.3` 格式的標籤 | 單元測試、產生展示包、冒煙測試、建立 GitHub Release 並附 SHA-256 |
 
+`main` 已開啟分支保護：不能直接推送，要先開 PR，而且 `build-test` 通過後才能合併，管理者也一樣。
+
 同樣的步驟可在本機執行。先關閉執行中的示範程式，UI 測試期間請勿操作滑鼠與鍵盤。
 
 ```powershell
