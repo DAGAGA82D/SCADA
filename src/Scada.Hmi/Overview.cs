@@ -153,8 +153,10 @@ public class Overview : INotifyPropertyChanged
         Output = $"{power} MW    /    {frequency} Hz";
         var messages = new List<string>();
         if (Good("DEVIATION") == 1) messages.Add("水位傳送器偏差");
-        if (Good("VACUUM_ALARM") == 1) messages.Add("冷凝器高壓");
+        // 這是 PLC 固定 12 kPa 的訊號，與工程師可調的 SCADA 警報定值不同，所以註明來源。
+        if (Good("VACUUM_ALARM") == 1) messages.Add("冷凝器高壓（PLC 12 kPa）");
         if (Good("BFP-101A") == 0 && Good("BFP-101B") == 0) messages.Add("給水泵全停");
+        else if (Good("BFP-101A") == 1 && Good("BFP-101B") == 1) messages.Add("給水泵 A＋B 運轉");
         else if (Good("BFP-101B") == 1) messages.Add("給水泵 B 運轉");
         Notes = messages.Count > 0 ? string.Join("　",messages) : Good("BFP-101A") == 1 ? "給水泵 A 運轉" : "給水狀態未知";
         Warning = online < 3 || first != 0 || State != "併網運轉" || messages.Count > 0;
