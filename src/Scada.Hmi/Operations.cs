@@ -148,7 +148,7 @@ public partial class MainWindow
     {
         if (busy) return;
         busy = true;
-        SignIn.IsEnabled = LoginButton.IsEnabled = false;
+        RecoverEngineer.IsEnabled = SignIn.IsEnabled = LoginButton.IsEnabled = false;
         UpdateControls();
         Feedback.Text = "等待伺服器回應…";
         try
@@ -164,7 +164,7 @@ public partial class MainWindow
         finally
         {
             busy = false;
-            SignIn.IsEnabled = LoginButton.IsEnabled = true;
+            RecoverEngineer.IsEnabled = SignIn.IsEnabled = LoginButton.IsEnabled = true;
             UpdateControls();
         }
     }
@@ -212,6 +212,15 @@ public partial class MainWindow
         });
     }
 
+    void RecoverAccount(object sender, RoutedEventArgs e)
+    {
+        if (busy || session != null) return;
+        Password.Clear();
+        var recovery = new RecoveryWindow(null) { Owner = this };
+        recovery.ShowDialog();
+        if (recovery.Completed) Username.Text = "Engineer";
+    }
+
     async void Login(object sender, RoutedEventArgs e)
     {
         var input = new LoginRequest(Username.Text.Trim(),Password.Password);
@@ -239,6 +248,8 @@ public partial class MainWindow
             AccountsButton.Visibility = session.Role == "Engineer" ? Visibility.Visible : Visibility.Collapsed;
             AuditButton.IsEnabled = session.Role is "Supervisor" or "Engineer";
             Page(Home);
+            if (session.Role == "Engineer")
+                Feedback.Text = "尚未建立復原碼？請在帳號管理選擇 Engineer，建立並離線保管復原碼。";
         });
     }
 

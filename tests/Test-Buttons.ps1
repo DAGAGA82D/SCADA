@@ -459,8 +459,37 @@ try {
         Invoke-Key $d $byName '取消'
         $null = Wait-Until { Find-One $d $byName '已取消，原密碼仍有效。' }
         Close-Dialog $d
+        $null = Wait-Until { Test-Enabled 'LoginButton' }
         Disconnect-Role
         Connect-Role 'Engineer'
+    }
+    Test-Key '工程師 取得新密碼後直接關窗仍能用原密碼登入' {
+        Invoke-Key $main $byId 'AccountsButton'
+        $d = Get-Dialog '帳號管理　/　工程師'
+        Select-ComboItem 'TargetAccount' 'Engineer' $d
+        Set-Field $d 'ChangePassword' $secrets['Engineer']
+        Invoke-Key $d $byName '產生新密碼'
+        $null = Wait-Until { (Find-One $d $byId 'RevealNewPassword').Current.IsEnabled }
+        Close-Dialog $d
+        $null = Wait-Until { Test-Enabled 'LoginButton' }
+        Disconnect-Role
+        Connect-Role 'Engineer'
+    }
+    Test-Key '工程師 建立復原碼時拒絕錯誤確認碼' {
+        Invoke-Key $main $byId 'AccountsButton'
+        $d = Get-Dialog '帳號管理　/　工程師'
+        Select-ComboItem 'TargetAccount' 'Engineer' $d
+        Invoke-Key $d $byId 'EnrollRecovery'
+        $enroll = Get-Dialog '建立或換發復原碼'
+        Set-Field $enroll 'RecoveryInput' $secrets['Engineer']
+        Invoke-Key $enroll $byId 'RecoveryPrepare'
+        $null = Wait-Until { (Find-One $enroll $byId 'RevealCode').Current.IsEnabled }
+        Set-Field $enroll 'ConfirmCode' ('0' * 32)
+        Invoke-Key $enroll $byId 'RecoveryConfirm'
+        $null = Wait-Until { (Find-One $enroll $byId 'RecoveryFeedback').Current.Name -eq '輸入不符，請重新輸入。' }
+        Close-Dialog $enroll
+        $null = Wait-Until { $d.Current.IsEnabled }
+        Close-Dialog $d
     }
     Test-Key '帳號管理 解除鎖定、重設密碼' {
         Invoke-Key $main $byId 'AccountsButton'
@@ -478,6 +507,17 @@ try {
         if ($code -ne 401) { throw "舊密碼回傳 $code" }
     }
     Disconnect-Role
+    Test-Key '登入頁 工程師帳號復原拒絕無效復原碼' {
+        Invoke-Key $main $byId 'LoginButton'
+        Invoke-Key $main $byId 'RecoverEngineer'
+        $recover = Get-Dialog '工程師帳號復原'
+        Set-Field $recover 'RecoveryInput' ('0' * 32)
+        Invoke-Key $recover $byId 'RecoveryPrepare'
+        $null = Wait-Until { (Find-One $recover $byId 'RecoveryFeedback').Current.Name -eq '復原碼無效或尚未建立。' }
+        Close-Dialog $recover
+        $null = Wait-Until { Test-Enabled 'LoginButton' }
+        if ((Find-One $main $byId 'LoginButton').Current.Name -ne '登入') { throw '復原失敗後不應取得登入狀態' }
+    }
     if ($hmi.HasExited -or $station.HasExited -or $server.HasExited -or $sim.HasExited) { $script:failed += '程式意外結束' }
 } finally {
     $env:HistoryDirectory = $oldDirectory

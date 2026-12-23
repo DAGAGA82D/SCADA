@@ -33,25 +33,53 @@ public sealed class OperationsTests : IDisposable
     }
 
     [Fact]
-    public void FiveFailuresLockAccountForFifteenMinutesAcrossRestarts()
+    public void LoginDelayDoublesUpToEightSecondsAcrossRestartsAndResetsOnSuccess()
     {
         var clock = new TestClock();
         var sessions = new Sessions(folder, clock);
         var account = Account("Operator");
-        for (int i = 0; i < 5; i++)
-            Assert.Null(sessions.Login(account with { Password = "wrong" }));
+        var wrong = account with { Password = "wrong" };
+        for (int i = 0; i < 4; i++) Assert.Null(sessions.Login(wrong));
         File.Delete(Path.Combine(folder, "accounts.txt"));
-        sessions = new Sessions(folder, clock);
-        clock.Now = clock.Now.AddMinutes(15).AddSeconds(-1);
-        Assert.Null(sessions.Login(account));
-        clock.Now = clock.Now.AddSeconds(1);
+        foreach (int seconds in new[] { 1, 2, 4, 8, 8 })
+        {
+            Assert.Null(sessions.Login(wrong));
+            sessions = new Sessions(folder, clock);
+            clock.Now = clock.Now.AddSeconds(seconds).AddTicks(-1);
+            Assert.Null(sessions.Login(account));
+            Assert.Null(sessions.Login(wrong));
+            clock.Now = clock.Now.AddTicks(1);
+        }
         var login = Assert.IsType<LoginResult>(sessions.Login(account));
+        for (int i = 0; i < 4; i++) Assert.Null(sessions.Login(wrong));
+        Assert.NotNull(sessions.Login(account));
         var context = new DefaultHttpContext();
         context.Request.Headers.Authorization = "Bearer " + login.Token;
         Assert.Equal("Operator", sessions.Role(context));
         clock.Now = clock.Now.AddHours(8);
         Assert.Null(sessions.Role(context));
         Assert.DoesNotContain(sessions.Recent(), row => row.ToString().Contains(account.Password));
+    }
+
+    [Fact]
+    public void ExistingFifteenMinuteLockKeepsItsOriginalDeadline()
+    {
+        var clock = new TestClock();
+        _ = new Sessions(folder, clock);
+        var account = Account("Engineer");
+        using (var db = new SqliteConnection($"Data Source={Path.Combine(folder, "operations.db")};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE accounts SET lockedUntil=$until WHERE name='Engineer'";
+            command.Parameters.AddWithValue("$until", clock.Now.AddMinutes(15).UtcTicks);
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+        var sessions = new Sessions(folder, clock);
+        clock.Now = clock.Now.AddMinutes(15).AddTicks(-1);
+        Assert.Null(sessions.Login(account));
+        clock.Now = clock.Now.AddTicks(1);
+        Assert.NotNull(sessions.Login(account));
     }
 
     [Fact]
