@@ -6,9 +6,9 @@
 
 ## 執行 Windows 展示包
 
-1. 從本專案 GitHub 頁面的 Releases 下載 `SCADA-win-x64.zip`。若尚無發佈版本，可用 .NET 10 SDK 在專案根目錄執行 `.\Publish.ps1`，成品在 `output\release`。
+1. 從本專案 GitHub 頁面的 Releases 下載 `SCADA-win-x64.zip`。也可用 .NET 10 SDK 在專案根目錄執行 `powershell -ExecutionPolicy Bypass -File .\Publish.ps1` 自行產生，成品在 `output\release`。
 2. 在 Windows x64 桌面將 ZIP 完整解壓至可寫入的資料夾，保留四個程式目錄。展示包內含 .NET 10 執行環境。
-3. 在含有 `Start.ps1` 的解壓目錄開啟 PowerShell，執行 `.\Start.ps1`。若無法使用腳本，請依[分開啟動說明](docs/DEMO.md#分開啟動)操作。
+3. 在含有 `Start.ps1` 的解壓目錄開啟 PowerShell，執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。Windows 預設會擋下載來的腳本，所以要加上 `-ExecutionPolicy Bypass`，只對這一次執行有效。若仍無法使用腳本，請依[分開啟動說明](docs/DEMO.md#分開啟動)操作。
 4. 確認「併網運轉」及「資料有效站數 3 / 3」。按 Alt+Tab 切換教官站，關閉總覽即可結束示範。
 
 Git 會忽略 `output` 目錄，因此展示包和舊版示範影片都不在原始碼庫中，展示包也不含影片。也可以直接使用下方的原始碼啟動方式。
@@ -34,7 +34,7 @@ Git 會忽略 `output` 目錄，因此展示包和舊版示範影片都不在原
 在 Windows 的專案根目錄開啟 PowerShell。需要 .NET 10 SDK，首次建置會還原 NuGet 套件。
 
 ```powershell
-.\Start-M3.ps1 -WithStation
+powershell -ExecutionPolicy Bypass -File .\Start-M3.ps1 -WithStation
 ```
 
 此指令會啟動模擬器、SCADA 伺服器、教官站和監控總覽。省略 `-WithStation` 可只開總覽視窗。關閉總覽會結束此次示範啟動的程序，伺服器會先存完尚未寫入的資料，最多等 5 秒。若 M2 已在執行，請先關閉，避免兩個模擬器搶用相同連接埠。
@@ -50,7 +50,7 @@ Git 會忽略 `output` 目錄，因此展示包和舊版示範影片都不在原
 1. 開啟「接點狀態」。黃底表示該接點的輸入值為 1，例如風機運轉。點選接點可查看單點歷史趨勢。「通訊狀態」可核對各站資料品質。
 2. 如要測試警報分類，先以 Engineer 登入「警報觸發選擇」，選鍋爐站並按「確定」，勾選 XS-101 主燃料跳脫，按「儲存觸發選擇」。設定只影響後續接點事件的分類，PLC 跳機條件維持固定。
 3. 重新執行 T04，等到跳機畫面更新，再按「重置至滿載」。在「接點紀錄」選擇臺灣時間的起訖範圍，按「查詢」。可選全部接點、單站或 `DI_Alarm`，最多顯示最新一萬筆。首次採集及通訊恢復時先建立狀態基準，兩次採集之間的短暫動作可能漏記。
-4. 在「電力報表」選日期，按「日報」、「月報」或「年報」。電量依 JT-301 淨功率與實際經過時間估算，僅計入相鄰有效樣本間隔不超過 63 秒的區段。未來和缺測時段不補值，請搭配全期涵蓋率判讀。此數值僅供模擬分析。
+4. 在「電力報表」選日期，按「日報」、「月報」或「年報」。電量依 JT-301 淨功率與實際經過時間估算，兩筆紀錄之間沿用前一筆功率，只計前一筆有效且間隔不超過 63 秒的區段。未來和缺測時段不補值，請搭配全期涵蓋率判讀。此數值僅供模擬分析。
 
 ## 資料流與查詢
 
@@ -77,7 +77,7 @@ dotnet test --no-build
 在 Windows 專案根目錄執行下列 PowerShell 指令。需要 .NET 10 SDK，首次建置會還原 NuGet 套件。
 
 ```powershell
-.\Start-M2.ps1
+powershell -ExecutionPolicy Bypass -File .\Start-M2.ps1
 ```
 
 此示範腳本會啟動模擬器和教官站，關閉教官站後會結束該腳本啟動的模擬器。若要測試控制器獨立運轉，在兩個終端機分別執行以下指令。關閉教官站後，模擬器仍運轉，按 Ctrl+C 才會停止。

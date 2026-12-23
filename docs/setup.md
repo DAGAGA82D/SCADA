@@ -82,7 +82,7 @@ dotnet run --project HelloWpf
 
 ## 展示版與測試資料
 
-Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本專案 GitHub 頁面的 Releases 下載，或執行 `Publish.ps1` 在 `output\release` 產生。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)執行 `.\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
+Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本專案 GitHub 頁面的 Releases 下載，或執行 `Publish.ps1` 在 `output\release` 產生。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
 
 預設資料夾是 `%LOCALAPPDATA%\ScadaDemo`。更換程式目錄或重啟伺服器仍會沿用該資料夾。教官站重置機組會改變模擬狀態，既有帳號、稽核與歷史資料仍保留。
 
@@ -99,14 +99,14 @@ Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本�
 ```powershell
 $env:HistoryDirectory = Join-Path $env:LOCALAPPDATA ("ScadaDemo-Test-" + [guid]::NewGuid().ToString("N"))
 Write-Output $env:HistoryDirectory
-.\Start.ps1
+powershell -ExecutionPolicy Bypass -File .\Start.ps1
 ```
 
-若要驗證重啟後資料是否保留，在同一視窗只重跑 `.\Start.ps1`。測試結束後關閉該 PowerShell 視窗，再從一般視窗啟動即可使用原資料。備份時先停止服務，再複製整個資料夾。
+若要驗證重啟後資料是否保留，在同一視窗只重跑 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。測試結束後關閉該 PowerShell 視窗，再從一般視窗啟動即可使用原資料。備份時先停止服務，再複製整個資料夾。
 
 ## 自動檢查與發佈（CI/CD）
 
-CI（持續整合）是每次推送程式碼後，由 GitHub 自動建置與測試。CD（持續交付）是推送版本標籤後，自動打包並建立下載頁。專案推送到 GitHub 後才會開始執行。
+CI（持續整合）是每次推送程式碼後，由 GitHub 自動建置與測試。CD（持續交付）是推送版本標籤後，自動打包並建立下載頁。執行結果見 GitHub 頁面的 Actions。
 
 | 檔案 | 何時執行 | 內容 |
 | --- | --- | --- |
