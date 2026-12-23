@@ -23,7 +23,7 @@ public class ReportsWindow : Window
     static readonly string[] periods = ["day", "month", "year"];
     static readonly string[] names = ["日報", "月報", "年報"];
     internal static readonly string[] Headers = ["期間起點（臺灣）", "估算電量 kWh", "期內累計 kWh", "有效秒數", "全期涵蓋率"];
-    internal const string Note = "JT-301 淨功率按實際時間積分。只計相鄰有效樣本間隔 ≤ 63 秒的區段，缺測及未來時段不補值。";
+    internal const string Note = "JT-301 淨功率按實際時間累計，兩筆紀錄之間沿用前一筆功率。只計相鄰有效樣本間隔 ≤ 63 秒的區段，缺測及未來時段不補值。";
     readonly DatePicker date = new() { SelectedDate = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).Date,
         DisplayDateStart = new DateTime(2, 1, 1), DisplayDateEnd = new DateTime(9998, 12, 31), Width = 160 };
     readonly WrapPanel tools = new() { Margin = new Thickness(10) };

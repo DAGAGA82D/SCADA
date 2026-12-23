@@ -19,21 +19,30 @@ public sealed class EnergyReportTests : IDisposable
         EnergyReports.Calculate(history, new DateOnly(2024, month, day), period, midnight.AddDays(5));
 
     [Fact]
-    public void LinearRampAcrossTaiwanMidnightIsSplitWithoutDoubleCounting()
+    public void StoredValueIsHeldAcrossTaiwanMidnightWithoutDoubleCounting()
     {
-        Save(-30, 0);
-        Save(30, 60);
+        Save(-30, 60);
+        Save(30, 0);
         var february = Report(2, 15, "month");
         Assert.Equal(29, february.Length);
         Assert.Equal("2024-02-29", february[^1].Period);
-        Assert.Equal(125d, february[^1].KWh);
-        Assert.Equal(375d, Report(3, 1, "day")[0].KWh);
+        Assert.Equal(500d, february[^1].KWh);
+        Assert.Equal(500d, Report(3, 1, "day")[0].KWh);
         var year = Report(5, 6, "year");
         Assert.Equal(12, year.Length);
         Assert.Equal(29 * 86400d, year[1].PeriodSeconds);
-        Assert.Equal(500d, year[2].CumulativeKWh);
+        Assert.Equal(1000d, year[2].CumulativeKWh);
         Assert.Equal(30d, year[2].CoveredSeconds);
         Assert.Null(year[3].CumulativeKWh);
+    }
+
+    // 數值沒變就不存檔，所以跳機前的 100 MW 只有第 0 秒那一筆。
+    [Fact]
+    public void SteadyPowerBeforeTripIsFullyCounted()
+    {
+        for (int second = 0; second < 55; second++) Save(second, 100);
+        Save(55, 0);
+        Assert.Equal(100 * 55 * 1000 / 3600d, Report(3, 1, "day")[0].KWh!.Value, 6);
     }
 
     [Fact]

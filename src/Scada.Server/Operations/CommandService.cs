@@ -32,40 +32,50 @@ public sealed class CommandService
     {
         var readings = state.Fresh(DateTimeOffset.UtcNow)?.Readings ?? [];
         var old = readings.FirstOrDefault(r => r.Tag == request.Tag);
-        string action = $"{request.Tag}  {old?.Value?.ToString() ?? "未知"} → {request.Value}";
+        var role = sessions.Role(context);
+        string action = $"{request.Tag}  {old?.Value?.ToString() ?? "未知"} → {request.Value?.ToString() ?? "未填"}";
         (int, CommandResult) Finish(int status, string message)
         {
-            sessions.Log(context, action, $"{status} {message}", request.Tag, old?.Value, request.Value);
+            sessions.LogAs(role, action, $"{status} {message}", request.Tag, old?.Value, request.Value);
             return (status, new CommandResult(message, status == 200));
         }
-        var role = sessions.Role(context);
         if (role is not ("Operator" or "Supervisor"))
             return Finish(role == null ? 401 : 403, "操作權限不足");
         if (request.Tag == null || !Targets.TryGetValue(request.Tag, out var target))
             return Finish(400, "不支援此點位");
-        double value = request.Value;
+        if (request.Value is not double value) return Finish(400, "缺少要求值");
         if (!double.IsFinite(value) || value < target.Min || value > target.Max)
             return Finish(400, $"超出範圍 {target.Min} 至 {target.Max}");
         var raw = (short)Math.Round(value * target.Scale);
         if (raw / (double)target.Scale != value) return Finish(400, "超出點位精度");
-        if (old is not { Quality: Quality.Good, Value: not null })
-            return Finish(503, "點位資料失效");
-        if (target.Bit != null && value == 0)
-        {
-            string other = target.Bit == 4 ? "BFP-101B" : "BFP-101A";
-            if (!readings.Any(r => r.Tag == other && r.Quality == Quality.Good && r.Value == 1))
-                return Finish(409, "請先啟動另一台給水泵");
-        }
+        if (Blocked(request.Tag, target, value, readings) is { } reason) return Finish(reason.Status, reason.Message);
 
         // 每次只處理一筆，避免兩個操作員互相覆蓋命令序號。
         if (!Monitor.TryEnter(gate)) return Finish(409, "已有指令執行中");
         try
         {
-            sessions.Log(context, action, "準備送出", request.Tag, old.Value, value);
+            sessions.LogAs(role, action, "準備送出", request.Tag, old?.Value, value);
+            // 等待稽核寫入期間情況可能改變，送出前用最新狀態再查一次。
+            if (sessions.Role(context) != role) return Finish(401, "登入已失效，未送出");
+            if (context.RequestAborted.IsCancellationRequested) return Finish(409, "要求已取消，未送出");
+            var current = state.Fresh(DateTimeOffset.UtcNow)?.Readings ?? [];
+            if (Blocked(request.Tag, target, value, current) is { } late) return Finish(late.Status, late.Message);
             var result = Exchange(target, raw, alarms);
             return Finish(result.status, result.message);
         }
         finally { Monitor.Exit(gate); }
+    }
+
+    // 讀值失效，或會停掉最後一台給水泵時，回傳拒絕原因。可以送出時回傳 null。
+    static (int Status, string Message)? Blocked(string tag, Target target, double value, Reading[] readings)
+    {
+        if (!readings.Any(r => r.Tag == tag && r is { Quality: Quality.Good, Value: not null }))
+            return (503, "點位資料失效");
+        string other = target.Bit == 4 ? "BFP-101B" : "BFP-101A";
+        if (target.Bit != null && value == 0 &&
+            !readings.Any(r => r.Tag == other && r.Quality == Quality.Good && r.Value == 1))
+            return (409, "請先啟動另一台給水泵");
+        return null;
     }
 
     (int status, string message) Exchange(Target target, short raw, AlarmEngine alarms)

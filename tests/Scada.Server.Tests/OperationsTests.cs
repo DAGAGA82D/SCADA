@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Scada.Server.Access;
 using Scada.Server.Alarms;
@@ -138,6 +139,116 @@ public sealed class OperationsTests : IDisposable
         Assert.DoesNotContain(sessions.Recent(), a => a.ToString().Contains(password));
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/accounts/Engineer/reset", null)).StatusCode);
         Assert.Null(sessions.Role(engineer));
+    }
+
+    // 停泵的指令值就是 0，因此漏填數值不能被當成 0 送出。
+    [Theory]
+    [InlineData("""{"tag":"BFP-101A"}""", false)]
+    [InlineData("""{"tag":"BFP-101A","value":null}""", false)]
+    [InlineData("""{"tag":"BFP-101A","value":0}""", true)]
+    public async Task MissingValueIsRejectedAndAuditedButExplicitZeroIsSent(string json, bool sent)
+    {
+        using var controller = new TcpListener(IPAddress.Loopback, 0);
+        controller.Start();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddOperations(folder);
+        builder.Services.AddSingleton(new CommandService(((IPEndPoint)controller.LocalEndpoint).Port));
+        builder.Services.AddSingleton(new AlarmEngine(folder));
+        // 兩台泵都在運轉，連鎖條件允許停泵 A。
+        builder.Services.AddSingleton(new LiveState { Latest = new(DateTimeOffset.UtcNow,
+            [new("BFP-101A", 1, 1, "", Quality.Good, 0, 1), new("BFP-101B", 1, 1, "", Quality.Good, 0, 1)]) });
+        await using var app = builder.Build();
+        app.MapOperations();
+        await app.StartAsync();
+        var sessions = app.Services.GetRequiredService<Sessions>();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", sessions.Login(Account("Operator"))!.Token);
+
+        var response = await client.PostAsync("/api/commands",
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(sent, controller.Pending()); // 控制器是否收到連線
+        // 假控制器不回應，所以真的送出時結果為 504。
+        Assert.Equal(sent ? HttpStatusCode.GatewayTimeout : HttpStatusCode.BadRequest, response.StatusCode);
+        if (!sent) Assert.Contains(sessions.Recent(), r => r.Role == "Operator" &&
+            r.Action.Contains("BFP-101A") && r.Result == "400 缺少要求值");
+    }
+
+    SqliteConnection OpenOperations()
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(folder, "operations.db"), Pooling = false }.ToString());
+        db.Open();
+        return db;
+    }
+
+    static void Run(SqliteConnection db, string text)
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = text;
+        command.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public async Task CommandIsNotSentWhenReadingsExpireWhileWaitingForAudit()
+    {
+        using var controller = new TcpListener(IPAddress.Loopback, 0);
+        controller.Start();
+        var commands = new CommandService(((IPEndPoint)controller.LocalEndpoint).Port);
+        var sessions = new Sessions(folder);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
+        var state = new LiveState { Latest = new(DateTimeOffset.UtcNow,
+            [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
+        var alarms = new AlarmEngine(folder);
+        using var db = OpenOperations();
+        Run(db, "BEGIN IMMEDIATE"); // 稽核寫不進去，指令停在「準備送出」
+        var task = Task.Run(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        await Task.Delay(3200);     // 超過讀值的 3 秒有效期限
+        Run(db, "ROLLBACK");
+        var (status, _) = await task;
+        Assert.False(controller.Pending());
+        Assert.Equal(503, status);
+    }
+
+    [Fact]
+    public async Task AlarmActionAlwaysLeavesOperatorRecord()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddOperations(folder);
+        var alarms = new AlarmEngine(folder);
+        builder.Services.AddSingleton(alarms);
+        await using var app = builder.Build();
+        app.MapAlarms();
+        await app.StartAsync();
+        var sessions = app.Services.GetRequiredService<Sessions>();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", sessions.Login(Account("Supervisor"))!.Token);
+        alarms.Update(new(DateTimeOffset.UtcNow, [new("XS-101", 1, 1, "", Quality.Good, 0, 1)]));
+        var id = Assert.Single(alarms.List()).Id;
+        using var db = OpenOperations();
+        // 稽核完全寫不進去：警報狀態不得改變。
+        Run(db, "CREATE TRIGGER broken BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'test'); END");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id))).StatusCode);
+        Assert.Equal("未確認", Assert.Single(alarms.List()).State);
+        // 只有事後的結果寫不進去：仍查得到是誰操作。
+        Run(db, "DROP TRIGGER broken; CREATE TRIGGER broken BEFORE INSERT ON audit WHEN NEW.result='成功' BEGIN SELECT RAISE(ABORT,'test'); END");
+        await client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id));
+        Assert.Contains(sessions.Recent(), r => r.Username == "Supervisor" && r.Action.Contains(id));
+    }
+
+    [Fact]
+    public void NewDatabaseKeepsOldPasswordFileAside()
+    {
+        _ = new Sessions(folder);
+        var old = Account("Engineer");
+        File.Delete(Path.Combine(folder, "operations.db"));
+        var sessions = new Sessions(folder);
+        Assert.NotNull(sessions.Login(Account("Engineer")));
+        Assert.Null(sessions.Login(old));
+        Assert.Contains(old.Password, File.ReadAllText(Assert.Single(Directory.GetFiles(folder, "accounts-old-*.txt"))));
     }
 
     [Fact]

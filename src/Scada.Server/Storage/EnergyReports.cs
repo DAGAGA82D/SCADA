@@ -44,19 +44,17 @@ public static class EnergyReports
             var left = previous;
             previous = point;
             if (left?.Quality != Quality.Good || point.Quality != Quality.Good ||
-                left.Value is not double p0 || point.Value is not double p1) continue;
+                left.Value is not double powerMW || point.Value is null) continue;
             var seconds = (point.Timestamp - left.Timestamp).TotalSeconds;
             if (seconds is <= 0 or > 63) continue;
             while (index < count && left.Timestamp >= boundaries[index + 1]) index++;
-            // 相鄰有效樣本以直線內插，在整點、午夜或月底切開，分別積分成 kWh。
+            // 歷史只在數值變化時存檔，因此兩筆之間沿用前一筆功率。跨越整點、午夜或月底時切開，分別計算成 kWh。
             for (int k = index; k < count && point.Timestamp > boundaries[k]; k++)
             {
                 var start = left.Timestamp > boundaries[k] ? left.Timestamp : boundaries[k];
                 var end = point.Timestamp < boundaries[k + 1] ? point.Timestamp : boundaries[k + 1];
                 var duration = (end - start).TotalSeconds;
-                var midpoint = (start - left.Timestamp).TotalSeconds + duration / 2;
-                var meanMW = p0 + (p1 - p0) * midpoint / seconds;
-                energy[k] += meanMW * duration * 1000 / 3600;
+                energy[k] += powerMW * duration * 1000 / 3600;
                 covered[k] += duration;
             }
         }

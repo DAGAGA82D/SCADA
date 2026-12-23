@@ -99,6 +99,41 @@ public sealed class AlarmTests : IDisposable
     }
 
     [Fact]
+    public void TripIsListedWhileJournalIsLockedAndPersistedAfterwards()
+    {
+        using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(folder, "alarms.db"), Pooling = false }.ToString()))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "BEGIN IMMEDIATE"; // 佔住寫入鎖，模擬磁碟忙碌或檔案被鎖住
+            command.ExecuteNonQuery();
+            Tick(Signal("XS-101", 1), Level(150));
+            var trip = Assert.Single(engine.List(), a => a.Tag == "XS-101");
+            Assert.Contains(engine.List(), a => a.Tag == "LT-101");
+            // 操作員的確認若無法留下紀錄，就不能生效。
+            Assert.Throws<SqliteException>(() => engine.Ack(trip.Id));
+            Assert.Equal("未確認", Assert.Single(engine.List(), a => a.Tag == "XS-101").State);
+            Assert.Empty(new AlarmEngine(folder, clock).List());
+            command.CommandText = "ROLLBACK";
+            command.ExecuteNonQuery();
+        }
+        Tick(Signal("XS-101", 1), Level(150));
+        Assert.Equal(engine.List(), new AlarmEngine(folder, clock).List());
+        Assert.Equal(2, engine.List().Length);
+    }
+
+    [Fact]
+    public void ListIsNotCurrentUnlessEvaluatedWithinThreeSeconds()
+    {
+        Assert.False(engine.IsCurrent); // 啟動後尚未判斷過
+        Tick(Level(0));
+        Assert.True(engine.IsCurrent);
+        clock.Now = clock.Now.AddSeconds(2);
+        Assert.False(engine.IsCurrent);
+    }
+
+    [Fact]
     public void T09OnlyFailedStationAfterThreeMisses()
     {
         Tick(Level(0), Reject(0));

@@ -45,7 +45,7 @@
     <UniformGrid Columns="3" IsEnabled="{Binding IsChecked, ElementName=Cover}">
      <Button Tag="1,90,0">主燃料跳脫</Button>
      <Button Tag="2,90,0">汽機跳脫</Button>
-     <Button Tag="3,90,0">斷路器跳脫</Button>
+     <Button x:Name="BreakerTrip" Tag="3,90,0">斷路器跳脫</Button>
     </UniformGrid>
    </StackPanel>
    <TextBlock x:Name="Result" Margin="4,12,0,0" Text="切換情境前請先重置至滿載。"/>

@@ -77,3 +77,5 @@
 - 每個階段完成後，對整個階段的變更再審一次。
 - M2 的保護邏輯使用較高強度：`/code-review high`。
 - M5 另外執行 `/security-review`。
+
+審查發現與處理結果記在[修正紀錄](review-log.md)。

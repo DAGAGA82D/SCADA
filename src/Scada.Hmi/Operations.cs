@@ -67,6 +67,10 @@ public partial class MainWindow
                 break;
             case "alarm": Page(AlarmPage); break;
             case "control" when CanOperate: Page(ControlPage); break;
+            // 切到需要查詢的頁面前，先等目前的操作完成，否則會看到空白頁。
+            case "events" or "triggers" or "audit" when busy:
+                Feedback.Text = "請等待目前的操作完成。";
+                break;
             case "audit" when AuditButton.IsEnabled:
                 Page(AuditPage);
                 AuditGrid.ItemsSource = null;
@@ -115,7 +119,7 @@ public partial class MainWindow
         return response;
     }
 
-    async Task Execute(Func<Task> work)
+    async Task Execute(Func<Task> work, string subject = "")
     {
         if (busy) return;
         busy = true;
@@ -130,7 +134,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine(ex.Message);
-            Feedback.Text = "結果未知，請查看回讀值與伺服器連線。未自動重送。";
+            Feedback.Text = subject + "結果未知，請查看回讀值與伺服器連線。未自動重送。";
         }
         finally
         {
@@ -214,6 +218,8 @@ public partial class MainWindow
     {
         if (Target.SelectedIndex < 0) return;
         var r = Current();
+        // 等待結果時鎖住表單，避免結果被誤認為是另一個點位的。
+        Target.IsEnabled = Desired.IsEnabled = Pump.IsEnabled = !busy;
         SendCommand.IsEnabled = CanOperate && !busy && r != null;
         ConfirmStation.IsEnabled = DiStations.IsEnabled = !busy;
         SaveDi.IsEnabled = DiChoices.IsEnabled = !busy && session?.Role == "Engineer" && DiChoices.Children.Count != 0;
@@ -252,14 +258,15 @@ public partial class MainWindow
             Feedback.Text = "目前值已變更或資料失效，請重新核對。";
             return;
         }
+        string subject = $"{r.Tag} → {Format(value)}　";
         await Execute(async () =>
         {
             using var response = await Request("commands", new CommandRequest(r.Tag,value));
             if (response.StatusCode == HttpStatusCode.Unauthorized) { Feedback.Text = "登入已失效。"; return; }
             var result = await response.Content.ReadFromJsonAsync<CommandResult>();
-            Feedback.Text = result == null ? "結果未知，請查看回讀。" :
-                (result.Accepted ? "成功　" : "未完成　") + result.Message;
-        });
+            Feedback.Text = subject + (result == null ? "結果未知，請查看回讀。" :
+                (result.Accepted ? "成功　" : "未完成　") + result.Message);
+        }, subject);
     }
 
     bool ConfirmOperation(string question)

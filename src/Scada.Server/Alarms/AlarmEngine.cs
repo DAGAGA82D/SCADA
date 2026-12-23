@@ -1,4 +1,5 @@
-﻿using Shared;
+﻿using Microsoft.Data.Sqlite;
+using Shared;
 
 namespace Scada.Server.Alarms;
 
@@ -20,10 +21,59 @@ public sealed partial class AlarmEngine
         LoadSettings(folder);
     }
 
-    // 稽核先成功落盤，才讓操作員看到狀態改變。
+    // 警報資料庫暫時寫不進去時，變動依序留在這裡，下次更新再補寫。
+    readonly Queue<(string Key, DateTimeOffset Time, string Reason, AlarmItem? Item)> unsaved = new();
+    DateTimeOffset? lastUpdate;
+
+    // 超過 3 秒沒有成功判斷警報時，清單不可信，查詢端必須回報失效而不是「沒有警報」。
+    public bool IsCurrent
+    {
+        get { lock (gate) return clock.GetUtcNow() - lastUpdate < TimeSpan.FromSeconds(3); }
+    }
+
+    void SaveBacklog()
+    {
+        while (unsaved.TryPeek(out var entry))
+        {
+            journal.Write(entry.Key, entry.Time, entry.Reason, entry.Item);
+            unsaved.Dequeue(); // 寫入成功才移除
+        }
+    }
+
+    // 系統偵測到的變動：操作員必須立刻看到，因此先更新清單，寫入失敗就排隊補寫。
+    void Record(string key, DateTimeOffset time, string reason, AlarmItem? item)
+    {
+        Apply(key, item);
+        Enqueue(key, time, reason, item);
+    }
+
+    void Enqueue(string key, DateTimeOffset time, string reason, AlarmItem? item)
+    {
+        bool waiting = unsaved.Count > 0;
+        unsaved.Enqueue((key, time, reason, item));
+        if (waiting) return; // 前面還有沒寫完的，不逐筆等待逾時
+        TrySaveBacklog();
+    }
+
+    void TrySaveBacklog()
+    {
+        try { SaveBacklog(); }
+        catch (SqliteException error)
+        {
+            System.Diagnostics.Trace.TraceError($"警報紀錄寫入失敗，{unsaved.Count} 筆待補寫：{error.Message}");
+        }
+    }
+
+    // 操作員的動作：先成功寫入紀錄才生效，失敗時由呼叫端回報。
     void Change(string key, DateTimeOffset time, string reason, AlarmItem? item)
     {
+        SaveBacklog();
         journal.Write(key, time, reason, item);
+        Apply(key, item);
+    }
+
+    void Apply(string key, AlarmItem? item)
+    {
         if (item == null) alarms.Remove(key);
         else alarms[key] = item;
     }
@@ -31,7 +81,7 @@ public sealed partial class AlarmEngine
     void Expire(DateTimeOffset now)
     {
         foreach (var (key, item) in alarms.Where(x => x.Value.ShelvedUntil <= now).ToArray())
-            Change(key, now, "擱置到期", item with { ShelvedUntil = null });
+            Record(key, now, "擱置到期", item with { ShelvedUntil = null });
     }
 
     public AlarmItem[] List()
@@ -83,11 +133,11 @@ public sealed partial class AlarmEngine
         {
             var item = new AlarmItem(Guid.NewGuid().ToString("N"), tag, message, priority,
                 action, Unacked, now, previous?.ShelvedUntil);
-            Change(key, now, "發生", item);
+            Record(key, now, "發生", item);
         }
         else if (previous != null)
         {
-            Change(key, now, "恢復", previous.State == Acked ? null : previous with { State = Cleared });
+            Record(key, now, "恢復", previous.State == Acked ? null : previous with { State = Cleared });
         }
     }
 }

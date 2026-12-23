@@ -10,6 +10,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Plant.Core.Tests/Plant.Core.Tests.csproj" />
     <Project Path="tests/Plant.Simulator.Tests/Plant.Simulator.Tests.csproj" />
+    <Project Path="tests/Scada.Hmi.Tests/Scada.Hmi.Tests.csproj" />
     <Project Path="tests/Scada.Server.Tests/Scada.Server.Tests.csproj" />
   </Folder>
 </Solution>

@@ -43,7 +43,11 @@ public sealed partial class Sessions
         if ((long)command.ExecuteScalar()! == 0)
         {
             // 僅首次初始化產生交付檔。移走密碼檔後不會在下次啟動重新產生。
-            using var file = new StreamWriter(new FileStream(Path.Combine(folder, "accounts.txt"),
+            // 資料庫是新的，舊密碼檔就已無效。改名保留，不覆寫也不讓伺服器無法啟動。
+            var accountsFile = Path.Combine(folder, "accounts.txt");
+            if (File.Exists(accountsFile))
+                File.Move(accountsFile, Path.Combine(folder, $"accounts-old-{clock.GetUtcNow():yyyyMMddHHmmssfff}.txt"));
+            using var file = new StreamWriter(new FileStream(accountsFile,
                 FileMode.CreateNew, FileAccess.Write, FileShare.None));
             foreach (var name in Names)
             {
@@ -133,8 +137,9 @@ public sealed partial class Sessions
     {
         lock (gate)
         {
-            Log(context, "登出", "成功");
-            tickets.Remove(Token(context));
+            // 就算稽核寫入失敗，也一定要撤銷登入。
+            try { Log(context, "登出", "成功"); }
+            finally { tickets.Remove(Token(context)); }
         }
     }
 
@@ -178,9 +183,12 @@ public sealed partial class Sessions
 
     internal void Log(HttpContext context, string action, string result, string? tag, double? oldValue, double? newValue)
     {
-        var role = Role(context) ?? "";
-        Append(role, role, action, result, tag, oldValue, newValue);
+        LogAs(Role(context), action, result, tag, oldValue, newValue);
     }
+
+    // 指令執行到一半可能登出，由呼叫端傳入開始時的角色，紀錄才找得到操作者。
+    internal void LogAs(string? role, string action, string result, string? tag, double? oldValue, double? newValue)
+        => Append(role ?? "", role ?? "", action, result, tag, oldValue, newValue);
 
     void Append(string user, string role, string action, string result,
         string? tag = null, double? oldValue = null, double? newValue = null)
