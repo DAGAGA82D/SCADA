@@ -9,12 +9,9 @@ namespace Scada.Hmi;
 
 public partial class MainWindow
 {
-    readonly HttpClient api = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-    {
-        BaseAddress = new Uri("http://127.0.0.1:15030/api/"),
-        Timeout = TimeSpan.FromSeconds(3)
-    };
-    LoginResult? session;
+    readonly HttpClient api;
+    internal LoginResult? session;
+    internal DateTimeOffset sessionEnds; // 伺服器的登入期限是 8 小時，本機同步計時
     Snapshot? latest;
     bool busy;
     bool CanOperate => session?.Role is "Operator" or "Supervisor";
@@ -76,6 +73,7 @@ public partial class MainWindow
                 AuditGrid.ItemsSource = null;
                 await Execute(async () =>
                 {
+                    var sent = session;
                     using var response = await Request("audit");
                     if (!response.IsSuccessStatusCode)
                     {
@@ -83,6 +81,8 @@ public partial class MainWindow
                         return;
                     }
                     var items = await response.Content.ReadFromJsonAsync<AuditItem[]>();
+                    // 等待期間登入可能已失效或換人，舊回應不可再顯示。
+                    if (sent == null || session != sent) return;
                     AuditGrid.ItemsSource = items?.Select(a => new
                     {
                         Time = Taiwan(a.Timestamp), a.Username, Role = RoleName(a.Role), a.Action, a.Result
@@ -97,8 +97,7 @@ public partial class MainWindow
                 accounts.ShowDialog();
                 if (accounts.SessionRevoked)
                 {
-                    ClearSession();
-                    Feedback.Text = "登入狀態已失效，請重新登入。";
+                    EndSession();
                 }
                 break;
             case "trend": new TrendsWindow { Owner = this }.Show(); break;
@@ -108,14 +107,39 @@ public partial class MainWindow
         }
     }
 
-    async Task<HttpResponseMessage> Request(string endpoint, object? payload = null)
+    // 每 30 秒執行一次。稽核資料留在畫面上時，登入一失效就要清除。
+    internal async Task CheckSession()
+    {
+        if (session == null) return;
+        if (DateTimeOffset.UtcNow >= sessionEnds)
+        {
+            EndSession();
+            return;
+        }
+        // 伺服器會把被拒絕的查詢寫入稽核，所以只在稽核頁開啟時詢問。
+        // 被拒絕一次後登入就清除，不會再問，因此最多多一筆紀錄。
+        if (busy || AuditPage.Visibility != Visibility.Visible) return;
+        try
+        {
+            using var response = await Request("audit"); // 若回傳 401，Request 會結束登入
+        }
+        catch (Exception ex)
+        {
+            // 暫時連不上不代表登入失效，下次再確認。
+            System.Diagnostics.Debug.WriteLine(ex.Message);
+        }
+    }
+
+    internal async Task<HttpResponseMessage> Request(string endpoint, object? payload = null)
     {
         using var request = new HttpRequestMessage(payload == null ? HttpMethod.Get : HttpMethod.Post, endpoint);
-        if (session != null) request.Headers.Authorization = new("Bearer",session.Token);
+        var sent = session;
+        if (sent != null) request.Headers.Authorization = new("Bearer",sent.Token);
         if (payload != null) request.Content = JsonContent.Create(payload);
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var response = await api.SendAsync(request, deadline.Token);
-        if (response.StatusCode == HttpStatusCode.Unauthorized && session != null) ClearSession();
+        // 只結束送出這次請求的登入。等待期間若已重新登入，不可清掉新的登入。
+        if (response.StatusCode == HttpStatusCode.Unauthorized && sent != null && session == sent) EndSession();
         return response;
     }
 
@@ -142,6 +166,12 @@ public partial class MainWindow
             SignIn.IsEnabled = LoginButton.IsEnabled = true;
             UpdateControls();
         }
+    }
+
+    void EndSession()
+    {
+        ClearSession();
+        Feedback.Text = "登入狀態已失效，請重新登入。";
     }
 
     void ClearSession()
@@ -192,6 +222,8 @@ public partial class MainWindow
         }
         await Execute(async () =>
         {
+            // 從送出前起算，本機只會比伺服器早一點到期，不會較晚。
+            var ends = DateTimeOffset.UtcNow.AddHours(8);
             using var response = await Request("login",input);
             if (!response.IsSuccessStatusCode)
             {
@@ -199,6 +231,7 @@ public partial class MainWindow
                 return;
             }
             session = await response.Content.ReadFromJsonAsync<LoginResult>() ?? throw new InvalidOperationException();
+            sessionEnds = ends;
             Identity.Text = $"{input.Username}　{RoleName(session.Role)}";
             LoginButton.Content = "登出";
             ControlButton.IsEnabled = CanOperate;

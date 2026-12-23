@@ -47,6 +47,25 @@ public sealed class OverviewTests
         Assert.Equal("資料失效", view.Cause);
     }
 
+    [Theory]
+    [InlineData(1, 0, "給水泵 A 運轉")]
+    [InlineData(0, 1, "給水泵 B 運轉")]
+    [InlineData(1, 1, "給水泵 A＋B 運轉")]
+    [InlineData(0, 0, "給水泵全停")]
+    public void NotesNameEveryRunningFeedPump(double a, double b, string expected)
+    {
+        var view = Show(DateTimeOffset.UtcNow, Point("BFP-101A", 1, a), Point("BFP-101B", 1, b));
+        Assert.Equal(expected, view.Notes);
+    }
+
+    [Fact]
+    public void VacuumNoteSaysItIsThePlcSignal()
+    {
+        var view = new Overview();
+        view.Receive(new Snapshot(DateTimeOffset.UtcNow, [.. Running(), Point("VACUUM_ALARM", 2, 1)]));
+        Assert.Equal("冷凝器高壓（PLC 12 kPa）", view.Notes);
+    }
+
     [Fact]
     public void BadContactIsUnknownInsteadOfLastValue()
     {
