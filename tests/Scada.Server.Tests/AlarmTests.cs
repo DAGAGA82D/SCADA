@@ -179,6 +179,22 @@ public sealed class AlarmTests : IDisposable
     }
 
     [Fact]
+    public void LocalRejectionBeforeFirstSampleDoesNotHideNewRejectionAfterControllerRestart()
+    {
+        // 伺服器先收到本機命令的拒絕回覆，之後才第一次讀到累計次數。
+        engine.MarkLocalRejection(3, 1);
+        Tick(Reject(1));
+        Tick(Reject(1));
+        Assert.Empty(engine.List());
+        Tick(Reject(0)); // 控制器重新啟動
+        Tick(Reject(0));
+        Assert.Empty(engine.List());
+        Tick(Reject(1)); // 新的一次，不是先前那筆本機命令
+        Tick(Reject(1));
+        Assert.Equal("REJECT_3", Assert.Single(engine.List()).Tag);
+    }
+
+    [Fact]
     public void T11DistinguishesLocalAndExternalRejections()
     {
         Tick(Reject(17));

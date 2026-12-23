@@ -3,6 +3,53 @@
 public class ProtectionTests
 {
     [Fact]
+    public void AverageOfRemainingFiniteSensorsDoesNotOverflow()
+    {
+        var plc = new VirtualPlc();
+        plc.Scan(double.NaN, -50, 3600, double.MaxValue, double.MaxValue);
+        Assert.Equal(double.MaxValue, plc.Median);
+    }
+
+    [Fact]
+    public void FailedPumpCannotBackUpAnotherPumpBetweenScans()
+    {
+        var plc = new VirtualPlc();
+        Assert.Equal(0, plc.SwitchPump(false, 1));
+        plc.PumpBFailed = true;
+        Assert.False(plc.PumpB);
+        Assert.Equal(2, plc.SwitchPump(true, 0));
+        Assert.True(plc.PumpA);
+    }
+
+    [Fact]
+    public void SparePumpDelayRequiresContinuousFailure()
+    {
+        var plc = new VirtualPlc { PumpAFailed = true };
+        for (int i = 0; i < 19; i++) plc.Scan(0, -50, 3600);
+        plc.PumpAFailed = false;
+        plc.Scan(0, -50, 3600);
+        plc.PumpAFailed = true;
+        for (int i = 0; i < 19; i++) plc.Scan(0, -50, 3600);
+        Assert.False(plc.PumpB);
+        plc.Scan(0, -50, 3600);
+        Assert.True(plc.PumpB);
+    }
+
+    [Fact]
+    public void InvalidLevelStillAlarmsWhenTwoTransmittersFail()
+    {
+        var plc = new VirtualPlc();
+        for (int i = 0; i < 49; i++) plc.Scan(double.NaN, -50, 3600, double.NaN, 0);
+        Assert.Equal(Trip.InvalidSensor, plc.FirstOut);
+        Assert.False(plc.Deviation);
+        plc.Scan(double.NaN, -50, 3600, double.NaN, 0);
+        Assert.True(plc.Deviation);
+        plc.Scan(0, -50, 3600);
+        Assert.False(plc.Deviation);
+        Assert.Equal(Trip.InvalidSensor, plc.FirstOut);
+    }
+
+    [Fact]
     public void T03_SparePump()
     {
         var u = new UnitModel();

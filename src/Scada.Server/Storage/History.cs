@@ -21,6 +21,8 @@ public sealed class History
         db.Open();
         using var command = db.CreateCommand();
         command.CommandText = """
+            -- 歷史查詢保留讀取當下的版本，採集端可同時提交下一批。
+            PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS history (
                 tag TEXT NOT NULL,
                 utc_ticks INTEGER NOT NULL,

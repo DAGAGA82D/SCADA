@@ -14,6 +14,8 @@ public sealed class SessionTests
     {
         int logins;
         public int AuditRequests;
+        public int Commands;
+        public TaskCompletionSource<HttpResponseMessage> CommandReply = new();
         public Func<Task<HttpResponseMessage>> Audit = () => Task.FromResult(Rows());
 
         public static HttpResponseMessage Rows() => new(HttpStatusCode.OK)
@@ -25,6 +27,7 @@ public sealed class SessionTests
         {
             string path = request.RequestUri!.AbsolutePath;
             if (path == "/api/audit") { AuditRequests++; return Audit(); }
+            if (path == "/api/commands") { Commands++; return CommandReply.Task; }
             return Task.FromResult(path == "/api/login"
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new LoginResult($"token-{++logins}", "Supervisor")) }
                 : new HttpResponseMessage(HttpStatusCode.NoContent));
@@ -55,6 +58,68 @@ public sealed class SessionTests
         Assert.Equal(Visibility.Collapsed, window.AuditPage.Visibility);
         Assert.Equal("登入狀態已失效，請重新登入。", window.Feedback.Text);
     }
+
+    [Fact]
+    public void ExpiredWhileConfirmingDoesNotSendCommand() => Sta.Run(async () =>
+    {
+        var server = new FakeServer();
+        var window = new MainWindow(server);
+        await Login(window);
+        Click(window.ControlButton);
+        var tag = new Reading("JIC-301.SP", 3, 65, "MW", Quality.Good, 30, 100);
+        window.Receive(new Snapshot(DateTimeOffset.UtcNow, [tag]));
+        Assert.True(window.SendCommand.IsEnabled);
+        window.sessionEnds = DateTimeOffset.UtcNow;
+        await window.SendConfirmed(window.session, tag, 72);
+        Assert.Equal(0, server.Commands);
+        AssertCleared(window);
+        window.Close();
+    });
+
+    [Fact]
+    public void BusyOperationLocksControlsAndDefersAuditUntilCompletion() => Sta.Run(async () =>
+    {
+        var server = new FakeServer();
+        var window = new MainWindow(server);
+        await Login(window);
+        Click(window.ControlButton);
+        window.Desired.Text = "72";
+        var tag = new Reading("JIC-301.SP", 3, 65, "MW", Quality.Good, 30, 100);
+        window.Receive(new Snapshot(DateTimeOffset.UtcNow, [tag]));
+        Assert.True(window.SendCommand.IsEnabled);
+        var operation = window.SendConfirmed(window.session, tag, 72);
+        Assert.Equal(1, server.Commands);
+        Assert.False(window.Target.IsEnabled);
+        Assert.False(window.Pump.IsEnabled);
+        Assert.False(window.Desired.IsEnabled);
+        Assert.False(window.SendCommand.IsEnabled);
+        Click(window.AuditButton);
+        Assert.Equal(Visibility.Visible, window.ControlPage.Visibility);
+        Assert.Equal(Visibility.Collapsed, window.AuditPage.Visibility);
+        Assert.Equal("72", window.Desired.Text);
+        Assert.Equal("請等待目前的操作完成。", window.Feedback.Text);
+        Assert.Equal(0, server.AuditRequests);
+
+        server.CommandReply.SetResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new { accepted = true, message = "控制器已接受" })
+        });
+        await operation;
+        Assert.Equal("JIC-301.SP → 72　成功　控制器已接受", window.Feedback.Text);
+        Assert.True(window.Target.IsEnabled);
+        Assert.True(window.Pump.IsEnabled);
+        Assert.True(window.Desired.IsEnabled);
+        var finish = new TaskCompletionSource();
+        var refresh = window.Execute(() => finish.Task);
+        Click(window.AuditButton);
+        Assert.Equal("請等待目前的操作完成。", window.Feedback.Text);
+        finish.SetResult();
+        await refresh;
+        Assert.Empty(window.Feedback.Text);
+        await OpenAudit(window);
+        Assert.Equal(1, server.AuditRequests);
+        window.Close();
+    });
 
     [Fact]
     public void ExpiredSessionClearsAuditWithoutAskingServer() => Sta.Run(async () =>

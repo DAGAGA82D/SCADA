@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -15,6 +18,56 @@ public sealed class TrendsTests
     static HistoryPoint[] Wave(int count) =>
         Enumerable.Range(0, count).Select(i => At(i, 100 * Math.Sin(i / 300.0) + i % 7)).ToArray();
     static Canvas Graph(TrendsWindow window) => (Canvas)((Viewbox)window.charts.Children[1]).Child;
+
+    sealed class HistoryServer : HttpMessageHandler
+    {
+        public readonly TaskCompletionSource SecondQuery = new();
+        public readonly TaskCompletionSource Continue = new();
+        public int Requests;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Requests++;
+            if (request.RequestUri!.AbsolutePath.EndsWith("/latest"))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new Snapshot(DateTimeOffset.UtcNow,
+                    [level, level with { Tag = "PT-102" }])) };
+            if (Requests == 3)
+            {
+                SecondQuery.SetResult();
+                await Continue.Task.WaitAsync(token);
+                return new(HttpStatusCode.ServiceUnavailable);
+            }
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new HistoryPoint[] {
+                new(DateTimeOffset.UtcNow.AddMinutes(-2), 5, Quality.Good) }) };
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PartialHistoryIsNeverExportedAndClosingCancelsQuery(bool close) => Sta.Run(async () =>
+    {
+        var server = new HistoryServer();
+        using var api = new HttpClient(server) { BaseAddress = new Uri("http://127.0.0.1/api/") };
+        var window = new TrendsWindow();
+        var task = window.LoadData(api);
+        await server.SecondQuery.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        if (close) window.Close();
+        else server.Continue.SetResult();
+        await task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Empty(window.series);
+        Assert.Empty(window.charts.Children);
+        Assert.False(window.export.IsEnabled);
+        if (close) return;
+        Assert.StartsWith("查詢失敗", window.status.Text);
+        Assert.True(window.query.IsEnabled);
+        await window.LoadData(api);
+        Assert.Equal(2, window.series.Count);
+        Assert.True(window.export.IsEnabled);
+        // 最近 30 分鐘只有兩分鐘前的資料，左側缺資料的時段應留白。
+        var dot = Assert.Single(Graph(window).Children.OfType<Ellipse>());
+        Assert.InRange(Canvas.GetLeft(dot), 690, 720);
+        window.Close();
+    });
 
     [Fact]
     public void LargeQueryUsesFewElements() => Sta.Run(() =>

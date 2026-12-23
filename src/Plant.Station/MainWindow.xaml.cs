@@ -40,20 +40,27 @@ public partial class MainWindow : Window
         var b = ReadWords(1,0,3);
         var t = ReadWords(2,0,2);
         string power;
-        try { power = $"{(short)ReadWords(3,0,1)[0]/10.0:F1}"; }
+        bool breakerClosed = false;
+        try
+        {
+            power = $"{(short)ReadWords(3,0,1)[0]/10.0:F1}";
+            breakerClosed = (client.ReadDiscreteInputs(3,0,1)[0] & 1) != 0;
+        }
         catch (ModbusException) { power = "失效"; }
         var bits = client.ReadDiscreteInputs(1,0,6)[0];
         var info = ReadWords(1,110,4);
         // 電氣站失聯時看不到斷路器，不能只憑「沒有跳機」就說併網。
         bool electrical = power != "失效";
-        string state = info[0] == 0 ? electrical ? "併網運轉" : "斷路器狀態未知　電氣站失聯" : $"已跳機　首出原因　{Causes[info[0]]}";
+        string state = info[0] != 0 ? $"已跳機　首出原因　{Causes[info[0]]}"
+            : !electrical ? "斷路器狀態未知　電氣站失聯"
+            : breakerClosed ? "併網運轉" : "斷路器開啟";
         if (info[1] != 0) state += "　⚠ 水位偏差";
         if (info[2] != 0) state += "　⚠ 冷凝器高壓";
         string values = $"功率 {power} MW    水位 {(short)b[0]/10.0:F1} mm    主汽壓 {b[2]/100.0:F2} MPa    轉速 {t[0]/10.0:F1} rpm";
         string pump = (bits & 48) == 48 ? "A＋B 運轉" : (bits & 16) != 0 ? "A 運轉" : (bits & 32) != 0 ? "B 運轉" : "全停";
         return ($"{state}    ·    {info[3]} ×", values,
             $"給水泵 {pump}　　冷凝器 {t[1]/100.0:F1} kPa",
-            !electrical || info[0]+info[1]+info[2] != 0, electrical);
+            !breakerClosed || info[0]+info[1]+info[2] != 0, electrical);
     }
 
     async void Poll(object sender, RoutedEventArgs args)

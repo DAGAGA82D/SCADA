@@ -144,7 +144,7 @@ public partial class MainWindow
         return response;
     }
 
-    async Task Execute(Func<Task> work, string subject = "")
+    internal async Task Execute(Func<Task> work, string subject = "")
     {
         if (busy) return;
         busy = true;
@@ -255,7 +255,7 @@ public partial class MainWindow
 
     Reading? Current()
     {
-        if (latest == null || DateTimeOffset.UtcNow - latest.Timestamp >= TimeSpan.FromSeconds(2.8)) return null;
+        if (latest == null || !Overview.IsFresh(latest.Timestamp)) return null;
         return latest.Readings.FirstOrDefault(r => r.Tag == TagName && r.Quality == Quality.Good && r.Value.HasValue);
     }
 
@@ -297,7 +297,16 @@ public partial class MainWindow
         }
         string note = value < r.Min || value > r.Max ? "超出範圍，送出後將由伺服器拒絕並記錄。" : "確定送出此操作？";
         var question = $"{Target.Text}\n目前　{Format(r.Value!.Value)} {r.Unit}　→　要求　{Format(value)} {r.Unit}\n\n{note}";
+        var operatorSession = session;
         if (!ConfirmOperation(question)) return;
+        await SendConfirmed(operatorSession, r, value);
+    }
+
+    internal async Task SendConfirmed(LoginResult? operatorSession, Reading r, double value)
+    {
+        // 確認視窗開著時，登入計時器仍會執行。不可沿用另一個登入送出操作。
+        if (!CanOperate || session != operatorSession || busy) return;
+        if (DateTimeOffset.UtcNow >= sessionEnds) { EndSession(); return; }
         if (Current()?.Value != r.Value)
         {
             Feedback.Text = "目前值已變更或資料失效，請重新核對。";

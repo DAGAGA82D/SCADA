@@ -41,7 +41,7 @@ public sealed class Registers
         {
             1 => [p.Tripped, p.Flame && !p.Tripped, p.ForcedFan, p.InducedFan, p.PumpA, p.PumpB],
             2 => [p.Tripped, true, p.BackupOil],
-            _ => [!p.Tripped, p.GeneratorFault]
+            _ => [!p.Tripped && !p.BreakerOpen, p.GeneratorFault]
         };
     }
 

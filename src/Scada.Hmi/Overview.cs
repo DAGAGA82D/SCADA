@@ -37,9 +37,16 @@ public class Overview : INotifyPropertyChanged
 
     public Overview() => Refresh();
 
+    // 每 200 毫秒檢查一次，預留一次檢查時間，確保 3 秒內標示失效。
+    internal static bool IsFresh(DateTimeOffset timestamp)
+    {
+        var age = DateTimeOffset.UtcNow - timestamp;
+        return age >= TimeSpan.Zero && age < TimeSpan.FromSeconds(2.8);
+    }
+
     public void Receive(Snapshot data)
     {
-        if (DateTimeOffset.UtcNow - data.Timestamp >= TimeSpan.FromSeconds(3)) return;
+        if (!IsFresh(data.Timestamp)) { CheckAge(); return; }
         current.Clear();
         limits = data.Limits;
         timestamp = data.Timestamp;
@@ -57,7 +64,7 @@ public class Overview : INotifyPropertyChanged
 
     public void CheckAge()
     {
-        if (stale || DateTimeOffset.UtcNow - timestamp < TimeSpan.FromSeconds(2.8)) return;
+        if (stale || (timestamp.HasValue && IsFresh(timestamp.Value))) return;
         stale = true;
         Refresh();
     }
@@ -84,7 +91,8 @@ public class Overview : INotifyPropertyChanged
     string Station(int id)
     {
         var data = current.Values.Where(r => r.Station == id).ToArray();
-        if (stale || data.Length == 0 || data.Any(r => r.Quality == Quality.Bad)) return "失效";
+        if (stale || data.Length == 0 || data.Any(r => r.Quality == Quality.Bad ||
+            (r.Quality == Quality.Good && r.Value == null))) return "失效";
         return data.Any(r => r.Quality == Quality.OutOfRange) ? "超量程" : "在線";
     }
 

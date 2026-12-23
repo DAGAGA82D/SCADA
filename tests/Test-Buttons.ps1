@@ -255,7 +255,14 @@ try {
         }
     }
     Test-Key '總覽 三張設備圖開啟明細' {
-        $pictures = $main.FindAll($Scope::Descendants, (Get-Match $AE::HelpTextProperty '開啟站別即時點位'))
+        # 明細關閉後，等主視窗與總覽的三個設備按鈕都可操作，再驗證各站。
+        Invoke-Key $main $byName '系統總覽'
+        $pictures = Wait-Until {
+            $items = $main.FindAll($Scope::Descendants, (Get-Match $AE::HelpTextProperty '開啟站別即時點位'))
+            if ($items.Count -eq 3 -and !($items | Where-Object { !$_.Current.IsEnabled -or $_.Current.IsOffscreen })) {
+                return ,$items
+            }
+        }
         if ($pictures.Count -ne 3) { throw "設備按鈕 $($pictures.Count) 個" }
         foreach ($i in 0..2) {
             $pictures[$i].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
