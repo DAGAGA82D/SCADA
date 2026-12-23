@@ -1,14 +1,18 @@
 ﻿# 100 MW 燃氣機組 · SCADA 中控室
 
-[操作手冊與系統架構](docs/DEMO.md) ｜ [取得 Windows x64 展示包](#執行-windows-展示包)
+[操作手冊](docs/DEMO.md) ｜ [系統架構](docs/design/architecture.md) ｜ [v1.1.0 版本說明](docs/releases/v1.1.0.md) ｜ [取得 Windows x64 展示包](#執行-windows-展示包)
 
 這套 C# 教學系統在本機模擬一部 100 MW 燃氣機組。WPF 中控室以設備流程圖顯示鍋爐、汽機和發電機，點選設備可查看各站的即時讀值。教官站可注入模擬故障，讓使用者追查警報與停機原因。系統不連接實廠設備。
 
+## 版本與升級
+
+本頁說明 v1.1.0 候選版。下載時請核對 [Releases](https://github.com/DAGAGA82D/SCADA/releases) 的版本標籤。v1.0.0 沒有工程師一次性復原碼。升級前先正常停止所有程式，備份資料目錄，再依[升級步驟](docs/DEMO.md#從-v100-升級)執行。
+
 ## 執行 Windows 展示包
 
-1. 從本專案 GitHub 頁面的 Releases 下載 `SCADA-win-x64.zip`。也可用 .NET 10 SDK 在專案根目錄執行 `powershell -ExecutionPolicy Bypass -File .\Publish.ps1` 自行產生，成品在 `output\release`。
+1. 從本專案 GitHub 頁面的 Releases 下載同一版本的 `SCADA-win-x64.zip` 與 `SCADA-win-x64.zip.sha256`，依[版本說明](docs/releases/v1.1.0.md)核對檔案。也可用 .NET 10 SDK 在專案根目錄執行 `powershell -ExecutionPolicy Bypass -File .\Publish.ps1` 自行產生，成品在 `output\release`。
 2. 在 Windows x64 桌面將 ZIP 完整解壓至可寫入的資料夾，保留四個程式目錄。展示包內含 .NET 10 執行環境。
-3. 在含有 `Start.ps1` 的解壓目錄開啟 PowerShell，執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。Windows 預設會擋下載來的腳本，所以要加上 `-ExecutionPolicy Bypass`，只對這一次執行有效。若仍無法使用腳本，請依[分開啟動說明](docs/DEMO.md#分開啟動)操作。
+3. 在含有 `Start.ps1` 的解壓目錄開啟 PowerShell，執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。請確認腳本來源可信並遵循本機執行政策。若仍無法使用腳本，請依[分開啟動說明](docs/DEMO.md#分開啟動)操作。
 4. 確認「併網運轉」及「資料有效站數 3 / 3」。按 Alt+Tab 切換教官站，關閉總覽即可結束示範。
 
 Git 會忽略 `output` 目錄，因此展示包和舊版示範影片都不在原始碼庫中，展示包也不含影片。也可以直接使用下方的原始碼啟動方式。
@@ -18,6 +22,7 @@ Git 會忽略 `output` 目錄，因此展示包和舊版示範影片都不在原
 - 即時監看、站別明細、警報確認與擱置、歷史曲線及 CSV 匯出。
 - 五個控制設定值與兩台給水泵，送出前核對、伺服器權限及資料品質檢查、模擬控制器檢查與回讀。
 - 四種本機角色、帳號鎖定、工程師帳號管理與警報定值、SQLite 稽核。首次啟動後請保管並移走 `%LOCALAPPDATA%\ScadaDemo\accounts.txt` 的初始密碼。此檔只允許目前的 Windows 使用者、SYSTEM 與系統管理員讀取，仍勿公開。
+- 工程師變更自己的密碼須重新驗證，保存並再次輸入新密碼後才生效。首次登入請先[建立復原碼](docs/DEMO.md#工程師密碼與復原碼)。
 - 三站共 11 個數位輸入（DI），可監看接點、查詢動作與復歸時間。工程師可指定哪些接點變化列入 `DI_Alarm`。
 - 電力日報、月報、年報提供估算淨電量、期內累計值、有效秒數及涵蓋率，可列印或匯出 Excel（.xlsx）。
 
@@ -68,9 +73,13 @@ dotnet test --no-build
 .\tests\Test-M3.ps1
 .\tests\Test-Scenarios.ps1
 .\tests\Test-Operator.ps1
+.\tests\Test-Buttons.ps1
+.\tests\Test-Launchers.ps1
 ```
 
-三個腳本均需 Windows 桌面，先關閉現有示範並逐一執行。依序驗證總覽與歷史、故障與斷線、登入與指令稽核。詳細範圍見 [M3 計畫](docs/plan/M3-monitoring.md)。
+四支畫面測試分別驗證總覽與歷史、故障與斷線、登入與指令稽核、功能鍵。請使用 Windows PowerShell 5.1，先關閉現有示範並逐一執行。最後一支啟動測試會另外打包、解壓及檢查兩種啟動方式能否正常關閉。
+
+PR 的 `build-test` 執行建置與單元測試。改過畫面時，另在 Actions 選 CI → Run workflow，指定該分支。手動執行才會跑四支畫面測試，M3 工作也會跑啟動測試。詳見[驗證紀錄](docs/plan/review-log.md)。
 
 ## M2 獨立模擬器與教官站
 

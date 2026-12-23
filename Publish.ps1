@@ -1,5 +1,5 @@
 ﻿# 產生 Windows x64 自含式展示包：四個程式、啟動腳本與操作手冊，另附 SHA-256 校驗檔。
-param([string]$Version = '1.0.0', [string]$OutputDirectory = (Join-Path $PSScriptRoot 'output\release'))
+param([string]$Version = '1.1.0', [string]$OutputDirectory = (Join-Path $PSScriptRoot 'output\release'))
 $ErrorActionPreference = 'Stop'
 $package = Join-Path $OutputDirectory 'SCADA-win-x64'
 $zip = "$package.zip"

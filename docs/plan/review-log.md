@@ -2,6 +2,13 @@
 
 > **何時讀**：想知道審查發現了什麼、怎麼修、還剩什麼時。
 
+## v1.1.0 候選版驗證摘要
+
+[PR #3](https://github.com/DAGAGA82D/SCADA/pull/3)、[PR #4](https://github.com/DAGAGA82D/SCADA/pull/4)、[PR #5](https://github.com/DAGAGA82D/SCADA/pull/5) 已合併。下方各輪紀錄保留當時結果。
+
+- PR #5 最終提交 095a80c 的[手動 CI](https://github.com/DAGAGA82D/SCADA/actions/runs/51330140776) 通過四支畫面測試與啟動腳本驗證。Scenarios 首次滿載併網花了 10.15 秒，超過 10 秒上限。同一提交重跑為 5.74 秒，未修改限時。
+- 合併後的 [main 建置測試](https://github.com/DAGAGA82D/SCADA/actions/runs/51342635354) 通過。準備 v1.1.0 時重新執行套件稽核與 Release 測試，237 項通過。候選包與待辦見 [M6](M6.md)。
+
 ## 2026-12-23　審查對象 main 681329f
 
 「重現」表示修正前有測試或實際操作證明問題存在。編號 R 是本次審查，括號內是前次審查（eeac03a）的必修編號。

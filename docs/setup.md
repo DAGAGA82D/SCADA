@@ -4,13 +4,13 @@
 
 ## 需要的工具
 
-開發電廠 SCADA 專案需要三個工具：.NET SDK、Visual Studio 與 Git，全部免費供個人使用。
+只執行展示包請直接看[操作手冊](DEMO.md)。從原始碼建置需要 Windows 與 .NET 10 SDK。以下是本機開發工具版本，Visual Studio 可用於視覺化除錯。
 
 | 工具 | 版本 | 用途 |
 | --- | --- | --- |
 | .NET SDK | 10.0.405 | 把 C# 程式碼編譯成可執行的程式 |
 | Visual Studio Community 2026 | 18.13.2 | 寫程式、設計 WPF 畫面、逐行除錯 |
-| Git | 2.56.1 | 記錄每次修改，之後上傳 GitHub |
+| Git | 2.56.1 | 管理分支與提交紀錄 |
 
 SDK 與 Runtime 不同：Runtime 只能執行程式，SDK 才能開發程式。Visual Studio 與 VS Code 也是兩個不同的軟體，本專案的 WPF 畫面以 Visual Studio 為主。
 
@@ -88,10 +88,10 @@ Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本�
 
 | 檔案 | 用途 |
 | --- | --- |
-| `history.db` | 歷史趨勢與電力報表的來源 |
+| `history.db` | 歷史趨勢與電力報表的來源。採 WAL 模式，備份前先正常停止伺服器 |
 | `di.db` | 接點動作、復歸及事件當時的警報分類 |
 | `alarms.db` | 警報狀態變更紀錄 |
-| `operations.db` | 帳號、稽核、類比警報定值與各站 DI 警報觸發選擇 |
+| `operations.db` | 帳號、工程師復原碼雜湊、稽核、類比警報定值與各站 DI 警報觸發選擇 |
 | `accounts.txt` | 首次建立帳號時產生的密碼。建立時只允許目前的 Windows 使用者、SYSTEM 與系統管理員存取。妥善保管後移走明文檔，重啟不會重新產生。若刪除 `operations.db`，會建立新帳號與新密碼檔，舊密碼檔改名為 `accounts-old-時間.txt`，內容已無效，可自行刪除。 |
 
 要從空白資料開始驗收，可在解壓目錄另開 PowerShell 視窗，執行下列指令。每次執行會建立獨立資料夾。測試登入資料也在這個新資料夾，請勿將帳號檔或資料庫放入展示包。
@@ -106,11 +106,11 @@ powershell -ExecutionPolicy Bypass -File .\Start.ps1
 
 ## 自動檢查與發佈（CI/CD）
 
-CI（持續整合）是每次推送程式碼後，由 GitHub 自動建置與測試。CD（持續交付）是推送版本標籤後，自動打包並建立下載頁。執行結果見 GitHub 頁面的 Actions。
+CI（持續整合）是開啟或更新 PR、推送 main 或手動觸發時，由 GitHub 自動建置與測試。CD（持續交付）是推送版本標籤後，自動打包並建立下載頁。執行結果見 GitHub 頁面的 Actions。
 
 | 檔案 | 何時執行 | 內容 |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | 推送 `main` 或開 PR | 檢查套件弱點、Release 建置、全部單元測試。手動觸發時加跑四支桌面 UI 測試 |
+| `.github/workflows/ci.yml` | 推送 `main` 或開 PR | 檢查套件弱點、Release 建置、全部單元測試。手動觸發時加跑四支桌面 UI 測試，M3 另執行 Test-Launchers.ps1 |
 | `.github/workflows/release.yml` | 推送 `v1.2.3` 格式的標籤 | 單元測試、產生展示包、冒煙測試、建立 GitHub Release 並附 SHA-256 |
 
 `main` 已開啟分支保護：不能直接推送，要先開 PR，而且 `build-test` 通過後才能合併，管理者也一樣。
@@ -119,8 +119,13 @@ CI（持續整合）是每次推送程式碼後，由 GitHub 自動建置與測�
 
 ```powershell
 dotnet build SCADA.slnx
-powershell -ExecutionPolicy Bypass -File tests\Test-Buttons.ps1   # 逐一測試功能鍵，約一分鐘
-powershell -ExecutionPolicy Bypass -File Publish.ps1             # 展示包輸出到 output\release
+dotnet test SCADA.slnx --no-build
+powershell -ExecutionPolicy Bypass -File tests\Test-M3.ps1
+powershell -ExecutionPolicy Bypass -File tests\Test-Operator.ps1
+powershell -ExecutionPolicy Bypass -File tests\Test-Scenarios.ps1
+powershell -ExecutionPolicy Bypass -File tests\Test-Buttons.ps1   # 逐一測試功能鍵
+powershell -ExecutionPolicy Bypass -File tests\Test-Launchers.ps1
+powershell -ExecutionPolicy Bypass -File Publish.ps1 -Version 1.1.0  # 展示包輸出到 output\release
 powershell -ExecutionPolicy Bypass -File tests\Test-Package.ps1 output\release\SCADA-win-x64
 ```
 
@@ -130,7 +135,7 @@ powershell -ExecutionPolicy Bypass -File tests\Test-Package.ps1 output\release\S
 
 ### 為什麼 `dotnet --version` 顯示 11，不是 10？
 
-Visual Studio 會一併安裝 .NET 11 SDK，而系統預設使用最新版。這是正常狀況，不需要移除。
+請在專案根目錄執行 `dotnet --version`。這裡的 `global.json` 會選用已安裝的 .NET 10 SDK，最低 10.0.100，允許同一主版本與次版本的較新功能版本。可用 `dotnet --list-sdks` 核對。
 
 本專案使用 .NET 10，因為它是長期支援版本。建立專案時指定版本即可：
 
