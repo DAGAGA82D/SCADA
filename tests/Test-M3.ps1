@@ -16,12 +16,16 @@ function Find-Ui($proc,$name){
     $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
 }
 function Invoke-StationButton($name){
-    $button=Find-Ui $station $name
+    for($i=0;$i -lt 40;$i++){
+        if($button=Find-Ui $station $name){break}
+        Start-Sleep -Milliseconds 500
+    }
+    if(!$button){throw "Missing $name"}
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 900
 }
 function Confirm-State($name){
-    for($i=0;$i -lt 14;$i++){
+    for($i=0;$i -lt 40;$i++){
         if(Find-Ui $hmi $name){Write-Output "OK $name";return}
         Start-Sleep -Milliseconds 500
     }
@@ -32,8 +36,12 @@ try{
     $server=Start-TestServer
     $station=Start-Process -FilePath .\src\Plant.Station\bin\Debug\net10.0-windows\Plant.Station.exe -PassThru -WindowStyle Normal
     $hmi=Start-Process -FilePath .\src\Scada.Hmi\bin\Debug\net10.0-windows\Scada.Hmi.exe -PassThru -WindowStyle Normal
-    Start-Sleep -Seconds 3
     $base='http://127.0.0.1:15030/api'
+    # 最多等 20 秒讓伺服器啟動並收到第一筆資料，較慢的機器不只需要 3 秒。
+    for($i=0;$i -lt 40;$i++){
+        try{if((Invoke-RestMethod "$base/latest").readings.Count -eq 45){break}}catch [System.Net.WebException]{}
+        Start-Sleep -Milliseconds 500
+    }
     if ((Invoke-RestMethod "$base/latest").readings.Count -ne 45) {throw "Missing readings"}
     # appsettings.json 的 AllowedHosts 生效時，非本機主機名稱會被拒絕。
     if ((curl.exe -s -o NUL -w '%{http_code}' -H 'Host: example.com' "$base/latest") -ne '400') {throw "AllowedHosts not applied"}

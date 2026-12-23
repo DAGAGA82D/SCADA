@@ -79,6 +79,8 @@ function Get-Window($proc) {
     Wait-Until { $proc.Refresh(); if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { $AE::FromHandle($proc.MainWindowHandle) } }
 }
 function Invoke-Key($parent, $property, $value) {
+    # 主視窗處理上一個操作時會停用登入鍵，並拒絕換頁。等它恢復再按，才不會測到「請等待」。
+    if ($parent -eq $main) { $null = Wait-Until { Test-Enabled 'LoginButton' } }
     $button = Wait-Until { $b = Find-One $parent $property $value; if ($b -and $b.Current.IsEnabled) { $b } }
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
