@@ -48,8 +48,9 @@ public class AcquisitionTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var collector = new Collector(((IPEndPoint)listener.LocalEndpoint).Port);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // 這裡驗證位址與換算，不是逾時，因此放寬上限，避免較慢的 CI 機器誤判。
+        var collector = new Collector(((IPEndPoint)listener.LocalEndpoint).Port, timeoutMs: 5000);
         var stations = Enumerable.Range(1, 3).Select(_ => Respond(listener, disconnectTurbine, timeout.Token)).ToArray();
         var readings = await Task.Run(collector.Read);
         await Task.WhenAll(stations);

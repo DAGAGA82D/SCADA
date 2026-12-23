@@ -21,7 +21,7 @@ public sealed partial class Sessions
         connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(folder, "operations.db"),
-            Pooling = false
+            Pooling = false, DefaultTimeout = 5 // 資料庫被鎖住時，最多等 5 秒就回報失敗
         }.ToString();
         using var db = Open();
         using var transaction = db.BeginTransaction();
@@ -43,8 +43,14 @@ public sealed partial class Sessions
         if ((long)command.ExecuteScalar()! == 0)
         {
             // 僅首次初始化產生交付檔。移走密碼檔後不會在下次啟動重新產生。
-            using var file = new StreamWriter(new FileStream(Path.Combine(folder, "accounts.txt"),
-                FileMode.CreateNew, FileAccess.Write, FileShare.None));
+            // 資料庫是新的，舊密碼檔就已無效。改名保留，不覆寫也不讓伺服器無法啟動。
+            var accountsFile = Path.Combine(folder, "accounts.txt");
+            if (File.Exists(accountsFile))
+            {
+                PrivateFile.Restrict(accountsFile); // 舊版產生的檔案可能還沿用資料夾權限
+                File.Move(accountsFile, Path.Combine(folder, $"accounts-old-{clock.GetUtcNow():yyyyMMddHHmmssfff}.txt"));
+            }
+            using var file = new StreamWriter(PrivateFile.Create(accountsFile));
             foreach (var name in Names)
             {
                 var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
@@ -133,8 +139,9 @@ public sealed partial class Sessions
     {
         lock (gate)
         {
-            Log(context, "登出", "成功");
-            tickets.Remove(Token(context));
+            // 就算稽核寫入失敗，也一定要撤銷登入。
+            try { Log(context, "登出", "成功"); }
+            finally { tickets.Remove(Token(context)); }
         }
     }
 
@@ -178,9 +185,13 @@ public sealed partial class Sessions
 
     internal void Log(HttpContext context, string action, string result, string? tag, double? oldValue, double? newValue)
     {
-        var role = Role(context) ?? "";
-        Append(role, role, action, result, tag, oldValue, newValue);
+        LogAs(Role(context), action, result, tag, oldValue, newValue);
     }
+
+    // 指令執行到一半可能登出，由呼叫端傳入開始時的角色，紀錄才找得到操作者。
+    internal void LogAs(string? role, string action, string result,
+        string? tag = null, double? oldValue = null, double? newValue = null)
+        => Append(role ?? "", role ?? "", action, result, tag, oldValue, newValue);
 
     void Append(string user, string role, string action, string result,
         string? tag = null, double? oldValue = null, double? newValue = null)
@@ -188,6 +199,10 @@ public sealed partial class Sessions
         using var db = Open();
         WriteAudit(db, null, user, role, action, result, tag, oldValue, newValue);
     }
+
+    // 用戶端傳來的文字可能很長或含換行。截短並換成空白，避免塞滿磁碟或混淆稽核畫面。
+    static string Clean(string text) =>
+        new(text.Take(200).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
 
     void WriteAudit(SqliteConnection db, SqliteTransaction? transaction, string user,
         string role, string action, string result, string? tag, double? oldValue, double? newValue)
@@ -199,11 +214,11 @@ public sealed partial class Sessions
             VALUES($time,$user,$role,$action,$result,$tag,$old,$new)
             """;
         command.Parameters.AddWithValue("$time", clock.GetUtcNow().UtcTicks);
-        command.Parameters.AddWithValue("$user", user);
+        command.Parameters.AddWithValue("$user", Clean(user));
         command.Parameters.AddWithValue("$role", role);
-        command.Parameters.AddWithValue("$action", action);
+        command.Parameters.AddWithValue("$action", Clean(action));
         command.Parameters.AddWithValue("$result", result);
-        command.Parameters.AddWithValue("$tag", (object?)tag ?? DBNull.Value);
+        command.Parameters.AddWithValue("$tag", (object?)(tag == null ? null : Clean(tag)) ?? DBNull.Value);
         command.Parameters.AddWithValue("$old", (object?)oldValue ?? DBNull.Value);
         command.Parameters.AddWithValue("$new", (object?)newValue ?? DBNull.Value);
         command.ExecuteNonQuery();
@@ -213,7 +228,16 @@ public sealed partial class Sessions
     {
         using var db = Open();
         using var command = db.CreateCommand();
-        command.CommandText = "SELECT utc,username,role,action,result FROM audit ORDER BY id DESC LIMIT 200";
+        // 登入失敗或未登入的要求任何人都能大量產生，另外限量，才不會把真正的操作擠出畫面。
+        command.CommandText = """
+            SELECT utc,username,role,action,result FROM audit WHERE id IN (
+                SELECT id FROM (SELECT id FROM audit
+                    WHERE role<>'' AND NOT (action='登入' AND result<>'成功') ORDER BY id DESC LIMIT 200)
+                UNION ALL
+                SELECT id FROM (SELECT id FROM audit
+                    WHERE role='' OR (action='登入' AND result<>'成功') ORDER BY id DESC LIMIT 50))
+            ORDER BY id DESC
+            """;
         using var reader = command.ExecuteReader();
         var items = new List<AuditItem>();
         while (reader.Read())

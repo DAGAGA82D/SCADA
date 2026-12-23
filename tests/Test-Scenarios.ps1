@@ -1,4 +1,5 @@
-﻿# 先 dotnet build，再以 Windows PowerShell 執行。所有指令由教官站 UI 發出。
+﻿# 先 dotnet build，再以 Windows PowerShell 執行。
+# T09 與 T11 直接送 Modbus 命令，其餘指令由教官站 UI 發出。
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 if (Get-Process -Name Plant.Simulator,Scada.Server,Scada.Hmi,Plant.Station -ErrorAction SilentlyContinue) {
@@ -8,19 +9,26 @@ $root = Split-Path $PSScriptRoot -Parent
 $base = 'http://127.0.0.1:15030/api'
 $sim = $server = $station = $null
 $oldDirectory = $env:HistoryDirectory
-$env:HistoryDirectory = Join-Path $env:TEMP ("scada-scenarios-" + [guid]::NewGuid())
+$folder = Join-Path $env:TEMP ("scada-scenarios-" + [guid]::NewGuid())
+$env:HistoryDirectory = $folder
 function Start-ScenarioServer {
     Start-Process -FilePath "$root\src\Scada.Server\bin\Debug\net10.0\Scada.Server.exe" -WorkingDirectory "$root\src\Scada.Server" -WindowStyle Hidden -PassThru
 }
-function Wait-Scenario($label,[scriptblock]$check,$seconds=10) {
-    $watch = [Diagnostics.Stopwatch]::StartNew()
+# 傳入 $watch 時，從該碼錶的起點計時，而不是從呼叫本函式開始。
+function Wait-Scenario($label,[scriptblock]$check,$seconds=10,$watch=[Diagnostics.Stopwatch]::StartNew()) {
     $reason = ''
     do {
         foreach ($proc in $sim,$server,$station) {
             if ($proc -and $proc.HasExited) { throw "$label 程序意外結束 PID $($proc.Id)" }
         }
         try {
-            if (& $check) { Write-Output "OK $label"; return }
+            if (& $check) {
+                # 查詢本身也花時間，條件成立時再核對一次，超過期限就不算通過。
+                $elapsed = $watch.Elapsed.TotalSeconds
+                if ($elapsed -gt $seconds) { throw "$label 花了 $($elapsed.ToString('0.00')) 秒，超過 $seconds 秒" }
+                Write-Output "OK $label（$($elapsed.ToString('0.00')) 秒）"
+                return
+            }
         } catch [System.Net.WebException] {
             $reason = $_.Exception.Message
         }
@@ -52,6 +60,32 @@ function Get-ScenarioData {
 function Test-ScenarioAlarm($tag,$state='未確認') {
     $alarms = Invoke-RestMethod "$base/alarms" -TimeoutSec 2
     return @($alarms | Where-Object { $_.tag -eq $tag -and $_.state -eq $state }).Count -gt 0
+}
+# 送出一個 Modbus TCP 請求，傳回回應內容（功能碼起算）。模擬繞過 SCADA 的程式。
+function Send-Modbus([byte]$unit,[byte[]]$request) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $client.ReceiveTimeout = 2000
+        $client.Connect('127.0.0.1',15020)
+        $stream = $client.GetStream()
+        # 標頭七個位元組：交易序號、協定（固定 0）、後續長度、站號。
+        [byte[]]$frame = @(0,1,0,0,0,($request.Length + 1),$unit) + $request
+        $stream.Write($frame,0,$frame.Length)
+        $reader = New-Object System.IO.BinaryReader($stream)
+        $header = $reader.ReadBytes(7)
+        if ($header.Length -ne 7) { throw '控制器沒有回應' }
+        $reply = $reader.ReadBytes($header[5] - 1)
+        if ($reply[0] -ne $request[0]) { throw "控制器回傳 Modbus 例外碼 $($reply[1])" }
+        return $reply
+    } finally { $client.Close() }
+}
+# 用 FC16 一次寫入命令區 100 到 102（序號、指令碼、參數），再用 FC04 讀回結果碼。
+function Send-ModbusCommand($unit,$sequence,$code,$value) {
+    $null = Send-Modbus $unit @(16, 0,100, 0,3, 6,
+        ($sequence -shr 8),($sequence -band 255), ($code -shr 8),($code -band 255), ($value -shr 8),($value -band 255))
+    $reply = Send-Modbus $unit @(4, 0,100, 0,2)
+    if (($reply[2] * 256 + $reply[3]) -ne $sequence) { throw '控制器回報的命令序號不符' }
+    return $reply[4] * 256 + $reply[5]
 }
 function Confirm-Running {
     Wait-Scenario '滿載併網' {
@@ -109,25 +143,54 @@ try {
     Invoke-ScenarioButton '重置至滿載'
     Confirm-Running
 
-    Invoke-ScenarioButton 'T09　電氣站斷線 12 秒'
-    Wait-Scenario 'T09 僅電氣站失效且發出通訊警報' {
+    # 直接送命令（站 1、指令碼 97、參數 9），計時起點才會貼近控制器接受故障的那一刻。
+    # 送出前就按下碼錶，只會多算幾毫秒，不會少算。教官站的 T09 按鍵由 Test-Buttons.ps1 測試。
+    $faultWatch = [Diagnostics.Stopwatch]::StartNew()
+    $result = Send-ModbusCommand 1 901 97 9
+    if ($result -ne 0) { throw "T09 故障命令未被接受，結果碼 $result" }
+    # 驗收標準：3 秒內標示資料失效。
+    Wait-Scenario 'T09 僅電氣站失效' {
         $d = Get-ScenarioData
         $bad = @($d.Values | Where-Object quality -eq 1)
-        $bad.Count -eq 9 -and @($bad | Where-Object station -ne 3).Count -eq 0 -and
-            $d['JT-301'].quality -eq 1 -and (Test-ScenarioAlarm 'COMM_3')
-    } 5
+        $bad.Count -eq 9 -and @($bad | Where-Object station -ne 3).Count -eq 0 -and $d['JT-301'].quality -eq 1
+    } 3 $faultWatch
+    # 警報表的條件是「3 秒無回應」，因此警報不可能在 3 秒前就保證出現。
+    # SCADA 每秒採集一次，最多再晚一個週期才判斷得到，所以上限是 3 + 1 = 4 秒。
+    Wait-Scenario 'T09 發出通訊警報' { Test-ScenarioAlarm 'COMM_3' } 4 $faultWatch
     Wait-Scenario 'T09 電氣站自動恢復' {
         $d = Get-ScenarioData
         $d['JT-301'].quality -eq 0 -and (Test-ScenarioAlarm 'COMM_3' '已恢復但未確認')
     } 15
+
+    # T11：繞過 SCADA，直接對站 3 寫入 1110 MW（指令碼 20，倍率 10，所以參數是 11100）。
+    if ((Test-ScenarioAlarm 'REJECT_3') -or (Test-ScenarioAlarm 'REJECT_3' '已恢復但未確認')) {
+        throw 'T11 開始前已有未授權寫入警報，無法判斷是否由本次寫入引起'
+    }
+    $result = Send-ModbusCommand 3 902 20 11100
+    if ($result -ne 1) { throw "T11 結果碼應為 1（超出範圍），實際為 $result" }
+    Write-Output 'OK T11 控制器回傳結果碼 1'
+    # 拒絕次數只在增加的那一輪算異常，約一秒後就變成「已恢復但未確認」，兩種狀態都代表警報出現過。
+    Wait-Scenario 'T11 出現未授權寫入警報' {
+        (Test-ScenarioAlarm 'REJECT_3') -or (Test-ScenarioAlarm 'REJECT_3' '已恢復但未確認')
+    }
+    # 警報出現時，SCADA 已在寫入後重新採集過，這時的設定值不是舊資料。
+    $setpoint = (Get-ScenarioData)['JIC-301.SP']
+    if ($setpoint.quality -ne 0 -or $setpoint.value -ne 100) { throw "T11 負載設定值應維持 100 MW，實際為 $($setpoint.value)" }
+    Write-Output 'OK T11 負載設定值維持 100 MW'
 } finally {
-    Write-Output "測試資料夾 $env:HistoryDirectory"
     $env:HistoryDirectory = $oldDirectory
     if ($station -and !$station.HasExited) {
         [void]$station.CloseMainWindow()
         if (!$station.WaitForExit(3000)) { Stop-Process -InputObject $station }
     }
     foreach ($proc in $server,$sim) {
-        if ($proc -and !$proc.HasExited) { Stop-Process -InputObject $proc }
+        if ($proc -and !$proc.HasExited) { Stop-Process -InputObject $proc; $proc.WaitForExit() }
+    }
+    # 只刪除這次測試建立的資料夾，裡面有測試密碼。程序結束後檔案才不會被占用。
+    if (Test-Path -LiteralPath $folder) {
+        $resolved = (Resolve-Path -LiteralPath $folder).Path
+        if ((Split-Path $resolved -Parent) -eq $env:TEMP.TrimEnd('\') -and $resolved -eq $folder) {
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+        }
     }
 }

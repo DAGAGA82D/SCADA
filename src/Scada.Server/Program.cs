@@ -7,7 +7,13 @@ using Scada.Server.Operations;
 using Shared;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 15030));
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Listen(IPAddress.Loopback, 15030);
+    options.Limits.MaxRequestBodySize = BrowserGuard.MaxBodyBytes;
+});
+// 寫在程式裡，從任何資料夾啟動都有效。只接受本機名稱，防止外部網域改指向本機來冒充。
+builder.Configuration.AddInMemoryCollection([new("AllowedHosts", "127.0.0.1;localhost")]);
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Collector>();
 builder.Services.AddSingleton<LiveState>();
@@ -19,8 +25,13 @@ builder.Services.AddSingleton(_ => new AlarmEngine(folder));
 builder.Services.AddOperations(folder);
 builder.Services.AddSingleton(_ => new DiJournal(folder));
 builder.Services.AddHostedService<LiveWorker>();
+// 啟動腳本用 --StopEventName 指定具名事件，之後就能通知伺服器正常停止。沒有指定時功能不啟用。
+if (builder.Configuration["StopEventName"] is { Length: > 0 } stopEvent)
+    builder.Services.AddHostedService(services =>
+        new StopSignal(stopEvent, services.GetRequiredService<IHostApplicationLifetime>()));
 
 var app = builder.Build();
+app.UseBrowserGuard();
 app.MapHub<LiveHub>("/live");
 app.MapEnergyReports();
 app.MapGet("/api/latest", (LiveState state) =>
@@ -35,22 +46,5 @@ app.MapGet("/api/history/{tag}", (string tag, int? minutes, int? limit, History 
 app.MapOperations();
 app.MapDigitalInputs();
 app.MapLimits();
-app.MapGet("/api/alarms", (AlarmEngine alarms) => alarms.List());
-foreach (var action in new[] { "ack", "shelve" })
-{
-    app.MapPost("/api/alarms/" + action, (HttpContext context, AlarmRequest request, Sessions sessions, AlarmEngine alarms) =>
-    {
-        string? role = sessions.Role(context);
-        bool allowed = role == "Supervisor" || (action == "ack" && role == "Operator");
-        string label = $"{action} {request.Id} {request.Minutes}";
-        if (!allowed)
-        {
-            sessions.Log(context, label, "權限不足");
-            return Results.StatusCode(role == null ? 401 : 403);
-        }
-        bool ok = action == "ack" ? alarms.Ack(request.Id) : alarms.Shelve(request.Id, request.Minutes);
-        sessions.Log(context, label, ok ? "成功" : "拒絕");
-        return ok ? Results.NoContent() : Results.BadRequest();
-    });
-}
+app.MapAlarms();
 app.Run();

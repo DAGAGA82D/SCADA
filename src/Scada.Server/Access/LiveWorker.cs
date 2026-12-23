@@ -10,14 +10,16 @@ namespace Scada.Server.Access;
 public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEngine alarms, LiveState state, History history,
     IHubContext<LiveHub> hub, ILogger<LiveWorker> log, Sessions sessions, DiJournal journal) : BackgroundService
 {
-    // 磁碟忙碌時最多暫存一分鐘。寫入端不佔用採集迴圈。
-    readonly Channel<(Snapshot Sample, DiEvent[] Events)> pending =
-        Channel.CreateBounded<(Snapshot, DiEvent[])>(60);
+    // 每秒採集一次，磁碟忙碌時最多暫存一分鐘。只有測試會改用較短的週期與較小的佇列。
+    internal TimeSpan Period { get; init; } = TimeSpan.FromSeconds(1);
+    internal int QueueCapacity { get; init; } = 60;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        var writer = SaveHistory();
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        // 採集端放入佇列，寫入端另外取出存檔，因此寫得慢也不會拖住採集。
+        var pending = Channel.CreateBounded<(Snapshot, DiEvent[])>(QueueCapacity);
+        var writer = SaveHistory(pending.Reader);
+        using var timer = new PeriodicTimer(Period);
         try
         {
             do
@@ -29,6 +31,8 @@ public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEng
                 state.Latest = sample;
                 try { alarms.Update(sample with { Readings = [..sample.Readings, ..collector.Counters] }); }
                 catch (Exception error) { log.LogError(error, "警報更新失敗"); }
+                if (alarms.UnsavedCount is > 0 and var unsaved)
+                    log.LogWarning("警報資料庫無法寫入，{Count} 筆紀錄待補寫", unsaved);
                 var changes = journal.Detect(sample, sessions.DiSettings);
                 if (!pending.Writer.TryWrite((sample, changes)))
                     log.LogWarning("歷史佇列已滿，略過 {Time}", sample.Timestamp);
@@ -47,14 +51,16 @@ public sealed class LiveWorker(Collector collector, Scada.Server.Alarms.AlarmEng
         finally
         {
             pending.Writer.TryComplete();
+            // 先補寫警報：最多等約一秒，不會被較久的歷史佇列拖到來不及。
+            alarms.SaveUnsaved();
             await writer;
         }
     }
 
     // 不接收取消訊號：關閉時由 TryComplete 結束佇列，先把剩下的資料寫完才離開。
-    async Task SaveHistory()
+    async Task SaveHistory(ChannelReader<(Snapshot Sample, DiEvent[] Events)> queue)
     {
-        await foreach (var (sample, changes) in pending.Reader.ReadAllAsync())
+        await foreach (var (sample, changes) in queue.ReadAllAsync())
         {
             try { journal.Append(changes); }
             catch (Exception error) { log.LogError(error, "DI 事件寫入失敗 {Time}", sample.Timestamp); }

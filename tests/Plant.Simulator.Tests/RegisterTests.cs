@@ -39,14 +39,27 @@ public class RegisterTests
         Assert.Equal(0b01, ReadBits(map, 3, 2));     // 斷路器合閘
     }
 
-    [Fact]
-    public void SpeedCommandRunsMoreStepsPerTick()
+    // FC16 命令：一次寫入序號、指令碼、參數，回傳結果碼。
+    static short Send(Registers map, int station, byte code, byte parameter)
     {
-        var scenario = new Scenario();
-        Assert.Equal(0, scenario.Execute(1, 98, 5));
-        Assert.Equal(5, scenario.Speed);
-        for (int i = 0; i < scenario.Speed; i++) scenario.Tick();
-        Assert.Equal(5, scenario.Sim.Unit.Clock.Steps);
+        map.Handle(station, [16, 0, 100, 0, 3, 6, 0, 1, 0, code, 0, parameter]);
+        return ReadWords(map, station, 101, 1)[0];
+    }
+
+    // 情境 6 讓冷凝器壓力每模擬秒上升 1 kPa，也就是每步 0.1 kPa，暫存器值（× 100）每步加 10。
+    // 只呼叫一次 Advance，由壓力變化推算它實際走了幾步，不由測試自己重複呼叫。
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(10)]
+    public void SpeedCommandRunsMoreStepsPerAdvance(byte speed)
+    {
+        var map = new Registers();
+        Assert.Equal(0, Send(map, 1, 98, speed));
+        Assert.Equal(0, Send(map, 1, 97, 6));
+        Assert.Equal(600, ReadWords(map, 2, 1, 1)[0]);
+        map.Advance();
+        Assert.Equal(600 + 10 * speed, ReadWords(map, 2, 1, 1)[0]);
     }
 
     // 倍速是教官功能，跳機後仍要能切換，才能放慢觀察降速過程。

@@ -5,6 +5,7 @@
 ## 目前狀態
 
 - **階段**：M4 至 M6 已實作與整合，待正式審查及解說。詳見 [操作手冊](docs/DEMO.md)。
+- **審查**：2026-12-23 的發現與處理結果見[修正紀錄](docs/plan/review-log.md)。
 - **下一步**：M3 至 M6 正式審查、M5 安全審查及解說。保留 M2 口頭解說和 M1 補審事項。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
 
@@ -21,6 +22,7 @@
 | 開始或繼續目前階段 | [M4](docs/plan/M4.md)、[M5](docs/plan/M5.md)、[M6](docs/plan/M6.md) | [驗收測試](docs/reference/acceptance-tests.md) |
 | 決定程式放哪個區塊 | [功能區塊](docs/design/modules.md) | |
 | 審查寫好的程式 | [Code Review 流程](docs/plan/code-review.md) | |
+| 查審查發現與修正結果 | [修正紀錄](docs/plan/review-log.md) | |
 | 看整體進度 | [路線圖](docs/plan/roadmap.md) | |
 | 判斷功能該不該做 | [範圍](docs/design/scope.md) | |
 | 寫機組模型 | [模擬對象](docs/design/plant-model.md) | [點位表](docs/reference/tags.md) |

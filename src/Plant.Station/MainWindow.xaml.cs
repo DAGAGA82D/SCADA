@@ -33,7 +33,7 @@ public partial class MainWindow : Window
         catch { client.Dispose(); throw; }
     }
 
-    static (string state,string values,string detail,bool warning) Read()
+    static (string state,string values,string detail,bool warning,bool electrical) Read()
     {
         using var client = Connect();
         ushort[] ReadWords(int id,int start,int count) => client.ReadInputRegisters<ushort>(id,start,count).ToArray();
@@ -44,14 +44,16 @@ public partial class MainWindow : Window
         catch (ModbusException) { power = "失效"; }
         var bits = client.ReadDiscreteInputs(1,0,6)[0];
         var info = ReadWords(1,110,4);
-        string state = info[0] == 0 ? "併網運轉" : $"已跳機　首出原因　{Causes[info[0]]}";
+        // 電氣站失聯時看不到斷路器，不能只憑「沒有跳機」就說併網。
+        bool electrical = power != "失效";
+        string state = info[0] == 0 ? electrical ? "併網運轉" : "斷路器狀態未知　電氣站失聯" : $"已跳機　首出原因　{Causes[info[0]]}";
         if (info[1] != 0) state += "　⚠ 水位偏差";
         if (info[2] != 0) state += "　⚠ 冷凝器高壓";
         string values = $"功率 {power} MW    水位 {(short)b[0]/10.0:F1} mm    主汽壓 {b[2]/100.0:F2} MPa    轉速 {t[0]/10.0:F1} rpm";
         string pump = (bits & 48) == 48 ? "A＋B 運轉" : (bits & 16) != 0 ? "A 運轉" : (bits & 32) != 0 ? "B 運轉" : "全停";
         return ($"{state}    ·    {info[3]} ×", values,
             $"給水泵 {pump}　　冷凝器 {t[1]/100.0:F1} kPa",
-            power == "失效" || info[0]+info[1]+info[2] != 0);
+            !electrical || info[0]+info[1]+info[2] != 0, electrical);
     }
 
     async void Poll(object sender, RoutedEventArgs args)
@@ -70,6 +72,7 @@ public partial class MainWindow : Window
                     Values.Text = snapshot.values;
                     Detail.Text = snapshot.detail;
                     Controls.IsEnabled = !sending;
+                    BreakerTrip.IsEnabled = snapshot.electrical; // 指令送不到電氣站時停用
                 }
                 catch (Exception error)
                 {

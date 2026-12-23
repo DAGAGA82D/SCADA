@@ -1,9 +1,13 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Scada.Server.Access;
 using Scada.Server.Alarms;
@@ -140,12 +144,247 @@ public sealed class OperationsTests : IDisposable
         Assert.Null(sessions.Role(engineer));
     }
 
+    // 停泵的指令值就是 0，因此漏填數值不能被當成 0 送出。
+    [Theory]
+    [InlineData("""{"tag":"BFP-101A"}""", false)]
+    [InlineData("""{"tag":"BFP-101A","value":null}""", false)]
+    [InlineData("""{"tag":"BFP-101A","value":0}""", true)]
+    public async Task MissingValueIsRejectedAndAuditedButExplicitZeroIsSent(string json, bool sent)
+    {
+        using var controller = new TcpListener(IPAddress.Loopback, 0);
+        controller.Start();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddOperations(folder);
+        builder.Services.AddSingleton(new CommandService(((IPEndPoint)controller.LocalEndpoint).Port));
+        builder.Services.AddSingleton(new AlarmEngine(folder));
+        // 兩台泵都在運轉，連鎖條件允許停泵 A。
+        builder.Services.AddSingleton(new LiveState { Latest = new(DateTimeOffset.UtcNow,
+            [new("BFP-101A", 1, 1, "", Quality.Good, 0, 1), new("BFP-101B", 1, 1, "", Quality.Good, 0, 1)]) });
+        await using var app = builder.Build();
+        app.MapOperations();
+        await app.StartAsync();
+        var sessions = app.Services.GetRequiredService<Sessions>();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", sessions.Login(Account("Operator"))!.Token);
+
+        var response = await client.PostAsync("/api/commands",
+            new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        Assert.Equal(sent, controller.Pending()); // 控制器是否收到連線
+        // 假控制器不回應，所以真的送出時結果為 504。
+        Assert.Equal(sent ? HttpStatusCode.GatewayTimeout : HttpStatusCode.BadRequest, response.StatusCode);
+        if (!sent) Assert.Contains(sessions.Recent(), r => r.Role == "Operator" &&
+            r.Action.Contains("BFP-101A") && r.Result == "400 缺少要求值");
+    }
+
+    SqliteConnection OpenOperations()
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(folder, "operations.db"), Pooling = false }.ToString());
+        db.Open();
+        return db;
+    }
+
+    static void Run(SqliteConnection db, string text)
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = text;
+        command.ExecuteNonQuery();
+    }
+
+    [Fact]
+    public async Task CommandIsNotSentWhenReadingsExpireWhileWaitingForAudit()
+    {
+        using var controller = new TcpListener(IPAddress.Loopback, 0);
+        controller.Start();
+        var commands = new CommandService(((IPEndPoint)controller.LocalEndpoint).Port);
+        var clock = new ObservedClock();
+        var sessions = new Sessions(folder, clock);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
+        var alarms = new AlarmEngine(folder);
+        var state = new LiveState { Latest = new(DateTimeOffset.UtcNow,
+            [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
+        using var db = OpenOperations();
+        Run(db, "BEGIN IMMEDIATE"); // 稽核寫不進去，指令停在「準備送出」
+        int reads = clock.Reads;
+        var task = Waiting.OnThread(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        await clock.WaitForReads(reads + 2); // 檢查角色、寫稽核各讀一次時間
+        await Task.Delay(3200);     // 超過讀值的 3 秒有效期限
+        Run(db, "ROLLBACK");
+        var (status, _) = await task;
+        Assert.False(controller.Pending());
+        Assert.Equal(503, status);
+    }
+
+    [Fact]
+    public async Task CommandIsNotSentWhenLoginExpiresAndAuditKeepsOperator()
+    {
+        using var controller = new TcpListener(IPAddress.Loopback, 0);
+        controller.Start();
+        var commands = new CommandService(((IPEndPoint)controller.LocalEndpoint).Port);
+        var clock = new ObservedClock();
+        var sessions = new Sessions(folder, clock);
+        var alarms = new AlarmEngine(folder);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
+        var state = new LiveState { Latest = new(DateTimeOffset.UtcNow,
+            [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
+        using var db = OpenOperations();
+        Run(db, "BEGIN IMMEDIATE");
+        int reads = clock.Reads;
+        var task = Waiting.OnThread(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        await clock.WaitForReads(reads + 2); // 檢查角色、寫稽核各讀一次時間
+        clock.Now = clock.Now.AddHours(8); // 等待稽核期間登入到期
+        Run(db, "ROLLBACK");
+        var (status, _) = await task;
+        Assert.Equal(401, status);
+        Assert.False(controller.Pending());
+        Assert.Contains(sessions.Recent(), r => r.Role == "Operator" && r.Result == "401 登入已失效，未送出");
+    }
+
+    [Fact]
+    public async Task AlarmActionAlwaysLeavesOperatorRecord()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        builder.Services.AddOperations(folder);
+        var alarms = new AlarmEngine(folder);
+        builder.Services.AddSingleton(alarms);
+        await using var app = builder.Build();
+        // 記錄伺服器何時收到確認、何時發現用戶端放棄、何時處理完。
+        TaskCompletionSource received = new(), abandoned = new(), finished = new();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path != "/api/alarms/ack") { await next(); return; }
+            using var _ = context.RequestAborted.Register(() => abandoned.TrySetResult());
+            received.TrySetResult();
+            try { await next(); } finally { finished.TrySetResult(); }
+        });
+        app.MapAlarms();
+        await app.StartAsync();
+        var sessions = app.Services.GetRequiredService<Sessions>();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", sessions.Login(Account("Supervisor"))!.Token);
+        // 尚未判斷過警報時，不能回傳空清單讓人以為沒有警報。
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/alarms")).StatusCode);
+        alarms.Update(new(DateTimeOffset.UtcNow, [new("XS-101", 1, 1, "", Quality.Good, 0, 1)]));
+        var id = Assert.Single(alarms.List()).Id;
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/alarms")).StatusCode);
+        using var db = OpenOperations();
+        // 畫面等不到回應而放棄後，這次確認不得在稍後生效。
+        Run(db, "BEGIN IMMEDIATE");
+        var limit = TimeSpan.FromSeconds(10);
+        using (var giveUp = new CancellationTokenSource())
+        {
+            var post = client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id), giveUp.Token);
+            await received.Task.WaitAsync(limit);
+            await Task.Delay(300); // 讓伺服器進入等待稽核的階段
+            giveUp.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => post);
+        }
+        await abandoned.Task.WaitAsync(limit);
+        Run(db, "ROLLBACK");
+        await finished.Task.WaitAsync(limit);
+        Assert.Equal("未確認", Assert.Single(alarms.List()).State);
+        // 稽核完全寫不進去：警報狀態不得改變。
+        Run(db, "CREATE TRIGGER broken BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'test'); END");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id))).StatusCode);
+        Assert.Equal("未確認", Assert.Single(alarms.List()).State);
+        // 只有事後的結果寫不進去：仍查得到是誰操作。
+        Run(db, "DROP TRIGGER broken; CREATE TRIGGER broken BEFORE INSERT ON audit WHEN NEW.result='成功' BEGIN SELECT RAISE(ABORT,'test'); END");
+        await client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id));
+        Assert.Contains(sessions.Recent(), r => r.Username == "Supervisor" && r.Action.Contains(id));
+    }
+
+    [Fact]
+    public void AnonymousRequestsCannotHideOrBloatAudit()
+    {
+        var sessions = new Sessions(folder);
+        Assert.NotNull(sessions.Login(Account("Engineer")));
+        using (var db = OpenOperations()) // 直接寫入大量拒絕紀錄，比逐筆呼叫快
+            Run(db, """
+                WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<300)
+                INSERT INTO audit(utc,username,role,action,result) SELECT i,'','','查閱稽核','拒絕' FROM n;
+                WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<300)
+                INSERT INTO audit(utc,username,role,action,result) SELECT i,'Operator','Operator','登入','鎖定' FROM n;
+                """);
+        Assert.Null(sessions.Login(new(new string('x', 100_000) + "\n200 成功", "x")));
+        var rows = sessions.Recent();
+        Assert.Contains(rows, r => r is { Username: "Engineer", Result: "成功" });
+        Assert.Equal(51, rows.Length);
+        Assert.Equal(200, rows[0].Username.Length);
+        sessions.Log(new DefaultHttpContext(), "第一行\r\n第二行", "拒絕");
+        Assert.Equal("第一行  第二行", sessions.Recent()[0].Action);
+    }
+
+    [Theory]
+    [InlineData("GET", "Origin", "https://evil.example", "", 403)]
+    [InlineData("POST", "Origin", "null", "", 403)]
+    [InlineData("GET", "Sec-Fetch-Site", "cross-site", "no-cors", 403)]
+    [InlineData("GET", "Sec-Fetch-Site", "cross-site", "navigate", 200)] // 點連結開啟
+    [InlineData("GET", "Sec-Fetch-Site", "none", "navigate", 200)]       // 直接輸入網址
+    [InlineData("POST", "X-None", "1", "", 200)]                         // 中控畫面不送瀏覽器標頭
+    public async Task RequestsFromOtherWebSitesAreRejected(string method, string header, string value, string mode, int expected)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        app.UseBrowserGuard();
+        app.Map("/probe", () => "ok");
+        await app.StartAsync();
+        using var client = new HttpClient();
+        using var request = new HttpRequestMessage(new(method), app.Urls.Single() + "/probe");
+        request.Headers.Add(header, value);
+        if (mode != "") request.Headers.Add("Sec-Fetch-Mode", mode);
+        Assert.Equal(expected, (int)(await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public void NewDatabaseKeepsOldPasswordFileAside()
+    {
+        _ = new Sessions(folder);
+        var old = Account("Engineer");
+        File.Delete(Path.Combine(folder, "operations.db"));
+        var sessions = new Sessions(folder);
+        Assert.NotNull(sessions.Login(Account("Engineer")));
+        Assert.Null(sessions.Login(old));
+        Assert.Contains(old.Password, File.ReadAllText(Assert.Single(Directory.GetFiles(folder, "accounts-old-*.txt"))));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void PasswordFilesAreReadableOnlyByCurrentUserAndSystem()
+    {
+        if (!OperatingSystem.IsWindows()) return; // ACL（檔案存取清單）是 Windows 的權限機制
+        var current = Path.Combine(folder, "accounts.txt");
+        File.WriteAllText(current, "舊版留下、權限沿用資料夾的密碼檔");
+        _ = new Sessions(folder);
+        using var identity = WindowsIdentity.GetCurrent();
+        var expected = new[]
+        {
+            identity.User!.Value,
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value,
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null).Value
+        };
+        foreach (var file in new[] { current, Assert.Single(Directory.GetFiles(folder, "accounts-old-*.txt")) })
+        {
+            var security = new FileInfo(file).GetAccessControl();
+            Assert.True(security.AreAccessRulesProtected); // 不繼承資料夾權限
+            var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+            Assert.Equal(expected.Order(), rules.Select(r => r.IdentityReference.Value).Order());
+            Assert.All(rules, r => Assert.Equal(AccessControlType.Allow, r.AccessControlType));
+        }
+        Assert.Equal(4, File.ReadLines(current).Count()); // 目前使用者仍讀得到
+    }
+
     [Fact]
     public async Task ReadbackMustAgreeWithRequest()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var commands = new CommandService(((IPEndPoint)listener.LocalEndpoint).Port);
+        var commands = new CommandService(((IPEndPoint)listener.LocalEndpoint).Port, timeoutMs: 5000);
         var alarms = new AlarmEngine(folder);
         var sessions = new Sessions(folder);
         var context = new DefaultHttpContext();
@@ -154,8 +393,8 @@ public sealed class OperationsTests : IDisposable
         foreach (bool match in new[] { true, false })
         {
             state.Latest = new(DateTimeOffset.UtcNow, [new("LIC-101.SP", 1, 0, "mm", Quality.Good, -50, 50)]);
-            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-            var task = Task.Run(() => commands.Execute(context, new("LIC-101.SP", -12.5), sessions, state, alarms));
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var task = Waiting.OnThread(() => commands.Execute(context, new("LIC-101.SP", -12.5), sessions, state, alarms));
             using var client = await listener.AcceptTcpClientAsync(stop.Token);
             using var stream = client.GetStream();
             var write = new byte[19];

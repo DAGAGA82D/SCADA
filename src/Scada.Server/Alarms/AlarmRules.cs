@@ -42,6 +42,7 @@ public sealed partial class AlarmEngine
         lock (gate)
         {
             var now = sample.Timestamp;
+            TrySaveBacklog();
             Expire(clock.GetUtcNow());
             var map = sample.Readings.ToDictionary(r => r.Tag);
             double? Good(string tag) => map.TryGetValue(tag, out var r) && r.Quality == Quality.Good ? r.Value : null;
@@ -77,12 +78,13 @@ public sealed partial class AlarmEngine
                 {
                     // 保留跳機前既有警報與燃氣低壓首出。潤滑油低壓仍需處理，永不抑制。
                     bool suppress = stopped && Good("FIRST_OUT") is double first && first != 8 && triggered && !Active(key);
-                    if (suppress && !gasSuppressed) journal.Write("PT-104.SUPPRESSED", now, "停機後燃氣低壓抑制", null);
+                    if (suppress && !gasSuppressed) Enqueue("PT-104.SUPPRESSED", now, "停機後燃氣低壓抑制", null);
                     gasSuppressed = suppress;
                     if (suppress) continue;
                 }
                 Evaluate(now, key, r.Tag, triggered, limit.Message, limit.Priority, limit.Action);
             }
+            lastUpdate = clock.GetUtcNow();
         }
     }
 

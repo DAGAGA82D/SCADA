@@ -103,7 +103,8 @@ H:\SCADA
 └─ tests
    ├─ Plant.Core.Tests
    ├─ Plant.Simulator.Tests
-   └─ Scada.Server.Tests
+   ├─ Scada.Server.Tests
+   └─ Scada.Hmi.Tests
 ```
 
 專案做到該階段才建立，不預先建立空專案。

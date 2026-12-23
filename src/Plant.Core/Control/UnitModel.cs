@@ -21,8 +21,14 @@ public sealed class UnitModel
 
     // 執行機構偏差：閥門或擋板的實際動作與控制輸出不同，用來測試 PI 能否修正持續干擾。
     // 噴水與引風為加上的偏差量，送風為實際值與指令的比例（皆以滿載值為 1）。
-    public double SprayBias, DraftBias;
-    public double AirScale = 1;
+    // 指定時就檢查範圍，否則無效值會讓 Step 算到一半才報錯，留下只更新一部分的模型。
+    // field 是編譯器替屬性準備的儲存欄位；CheckRange 丟出例外時不會執行指定，因此保留舊值。
+    // 噴水：閥門全行程是 0 到 1，偏差最多一個全行程。
+    public double SprayBias { get; set => field = CheckRange(value, -1, 1, nameof(SprayBias)); }
+    // 引風：控制輸出是 0 到 1.5，偏差最多一個全行程。
+    public double DraftBias { get; set => field = CheckRange(value, -1.5, 1.5, nameof(DraftBias)); }
+    // 送風：0 代表完全沒有風，1 代表與指令相同，最多為指令的 2 倍。風量不可能是負的。
+    public double AirScale { get; set => field = CheckRange(value, 0, 2, nameof(AirScale)); } = 1;
 
     // 模擬用 PI 增益、輸出下限、上限
     readonly PiController level = new(0.6, 0.012, 0, 125);
@@ -37,6 +43,11 @@ public sealed class UnitModel
 
     // 允許範圍依點位表，單位為工程值。超出範圍或無效數字（NaN 的比較結果一律為 false）都拒絕，設定值不變。
     static bool InRange(double value, double min, double max) => value >= min && value <= max;
+
+    // 執行機構偏差只由程式設定，超出範圍代表程式寫錯，所以丟出例外，而不是像操作指令那樣回傳 false。
+    static double CheckRange(double value, double min, double max, string name) =>
+        InRange(value, min, max) ? value
+            : throw new ArgumentOutOfRangeException(name, value, $"必須在 {min} 到 {max} 之間。");
 
     public bool SetLevel(double mm)
     {
