@@ -3,7 +3,8 @@ Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 if (Get-Process -Name Plant.Simulator,Scada.Server,Scada.Hmi,Plant.Station -ErrorAction SilentlyContinue) { throw 'Close existing demo first' }
 $sim=$server=$station=$hmi=$null
 $oldDirectory=$env:HistoryDirectory
-$env:HistoryDirectory=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+$folder=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+$env:HistoryDirectory=$folder
 function Start-TestSim {Start-Process -FilePath .\src\Plant.Simulator\bin\Debug\net10.0\Plant.Simulator.exe -ArgumentList '--live' -WindowStyle Hidden -PassThru}
 # 工作目錄與 Start-M3.ps1 相同，伺服器才會讀到 appsettings.json。
 function Start-TestServer {Start-Process -FilePath .\src\Scada.Server\bin\Debug\net10.0\Scada.Server.exe -WorkingDirectory (Join-Path $PWD 'src\Scada.Server') -WindowStyle Hidden -PassThru}
@@ -58,8 +59,20 @@ try{
     $history | ConvertTo-Json -Compress
 }finally{
     $env:HistoryDirectory=$oldDirectory
-    if($station -and !$station.HasExited){$station.CloseMainWindow()}
-    if($hmi -and !$hmi.HasExited){$hmi.CloseMainWindow()}
-    if($sim -and !$sim.HasExited){Stop-Process -InputObject $sim}
-    if($server -and !$server.HasExited){Stop-Process -InputObject $server}
+    foreach($proc in $station,$hmi){
+        if($proc -and !$proc.HasExited){
+            [void]$proc.CloseMainWindow()
+            if(!$proc.WaitForExit(3000)){Stop-Process -InputObject $proc}
+        }
+    }
+    foreach($proc in $sim,$server){
+        if($proc -and !$proc.HasExited){Stop-Process -InputObject $proc; $proc.WaitForExit()}
+    }
+    # 只刪除這次測試建立的資料夾，裡面有測試密碼。程序結束後檔案才不會被占用。
+    if (Test-Path -LiteralPath $folder) {
+        $resolved = (Resolve-Path -LiteralPath $folder).Path
+        if ((Split-Path $resolved -Parent) -eq $env:TEMP.TrimEnd('\') -and $resolved -eq $folder) {
+            Remove-Item -LiteralPath $resolved -Recurse -Force
+        }
+    }
 }

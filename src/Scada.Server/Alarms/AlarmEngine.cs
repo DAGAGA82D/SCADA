@@ -64,6 +64,12 @@ public sealed partial class AlarmEngine
         }
     }
 
+    // 伺服器正常停止時呼叫。之後不會再有下一次更新，這是補寫的最後機會。
+    public void SaveUnsaved()
+    {
+        lock (gate) TrySaveBacklog();
+    }
+
     // 操作員的動作：先成功寫入紀錄才生效，失敗時由呼叫端回報。
     void Change(string key, DateTimeOffset time, string reason, AlarmItem? item)
     {

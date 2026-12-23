@@ -1,6 +1,9 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -249,6 +252,32 @@ public sealed class OperationsTests : IDisposable
         Assert.NotNull(sessions.Login(Account("Engineer")));
         Assert.Null(sessions.Login(old));
         Assert.Contains(old.Password, File.ReadAllText(Assert.Single(Directory.GetFiles(folder, "accounts-old-*.txt"))));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void PasswordFilesAreReadableOnlyByCurrentUserAndSystem()
+    {
+        if (!OperatingSystem.IsWindows()) return; // ACL（檔案存取清單）是 Windows 的權限機制
+        var current = Path.Combine(folder, "accounts.txt");
+        File.WriteAllText(current, "舊版留下、權限沿用資料夾的密碼檔");
+        _ = new Sessions(folder);
+        using var identity = WindowsIdentity.GetCurrent();
+        var expected = new[]
+        {
+            identity.User!.Value,
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null).Value,
+            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null).Value
+        };
+        foreach (var file in new[] { current, Assert.Single(Directory.GetFiles(folder, "accounts-old-*.txt")) })
+        {
+            var security = new FileInfo(file).GetAccessControl();
+            Assert.True(security.AreAccessRulesProtected); // 不繼承資料夾權限
+            var rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+            Assert.Equal(expected.Order(), rules.Select(r => r.IdentityReference.Value).Order());
+            Assert.All(rules, r => Assert.Equal(AccessControlType.Allow, r.AccessControlType));
+        }
+        Assert.Equal(4, File.ReadLines(current).Count()); // 目前使用者仍讀得到
     }
 
     [Fact]

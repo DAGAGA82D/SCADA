@@ -46,9 +46,11 @@ public sealed partial class Sessions
             // 資料庫是新的，舊密碼檔就已無效。改名保留，不覆寫也不讓伺服器無法啟動。
             var accountsFile = Path.Combine(folder, "accounts.txt");
             if (File.Exists(accountsFile))
+            {
+                PrivateFile.Restrict(accountsFile); // 舊版產生的檔案可能還沿用資料夾權限
                 File.Move(accountsFile, Path.Combine(folder, $"accounts-old-{clock.GetUtcNow():yyyyMMddHHmmssfff}.txt"));
-            using var file = new StreamWriter(new FileStream(accountsFile,
-                FileMode.CreateNew, FileAccess.Write, FileShare.None));
+            }
+            using var file = new StreamWriter(PrivateFile.Create(accountsFile));
             foreach (var name in Names)
             {
                 var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
