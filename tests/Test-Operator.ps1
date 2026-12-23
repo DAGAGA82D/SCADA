@@ -61,8 +61,12 @@ try {
     $sim=Start-Process -FilePath .\src\Plant.Simulator\bin\Debug\net10.0\Plant.Simulator.exe -ArgumentList '--live' -WindowStyle Hidden -PassThru
     $server=Start-Process -FilePath .\src\Scada.Server\bin\Debug\net10.0\Scada.Server.exe -WorkingDirectory (Join-Path $PWD 'src\Scada.Server') -WindowStyle Hidden -PassThru
     $hmi=Start-Process -FilePath .\src\Scada.Hmi\bin\Debug\net10.0-windows\Scada.Hmi.exe -PassThru -WindowStyle Normal
-    Start-Sleep -Seconds 3
-    $hmi.Refresh()
+    # 最多等 20 秒讓視窗出現，較慢的機器不只需要 3 秒。
+    for ($i=0; $i -lt 100; $i++) {
+        $hmi.Refresh()
+        if ($hmi.MainWindowHandle -ne [IntPtr]::Zero) { break }
+        Start-Sleep -Milliseconds 200
+    }
     $window=$element::FromHandle($hmi.MainWindowHandle)
     $null=Wait-OperatorElement '併網運轉' -ByName
     if($sim.HasExited -or $server.HasExited){ throw 'Test services are unavailable' }

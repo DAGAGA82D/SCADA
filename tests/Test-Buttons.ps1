@@ -28,8 +28,7 @@ public static class NativeDialog {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessage")] static extern IntPtr GetText(IntPtr h, uint m, IntPtr n, StringBuilder s);
     public static string Text(IntPtr h) { var s = new StringBuilder(1024); GetText(h, 0x000D, (IntPtr)1024, s); return s.ToString(); } // WM_GETTEXT
     static string Class(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
@@ -93,15 +92,15 @@ function Invoke-Native($id) {
 }
 function Save-NativeFile($path) {
     $null = Get-NativeHandle 1 'Button'
-    # 視窗剛開啟時會自己填入預設檔名，可能蓋掉我們填的路徑。等內容連續 0.5 秒都正確才按存檔。
+    # 等視窗填好預設檔名再輸入，否則會被它蓋掉。
     $box = Get-NativeHandle 1001 'Edit'
-    $script:stable = 0
-    $null = Wait-Until {
-        if ([NativeDialog]::Text($box) -eq $path) { $script:stable++ }
-        else { $script:stable = 0; $null = [NativeDialog]::SendMessage($box, 0x000C, [IntPtr]::Zero, $path) } # WM_SETTEXT
-        Start-Sleep -Milliseconds 40
-        $script:stable -ge 5
+    $null = Wait-Until { [NativeDialog]::Text($box) }
+    # 逐字輸入。直接換掉整段文字時，部分 Windows 版本的存檔視窗仍會使用預設檔名。
+    $null = [NativeDialog]::PostMessage($box, 0x00B1, [IntPtr]::Zero, [IntPtr](-1)) # EM_SETSEL：全選
+    foreach ($char in $path.ToCharArray()) {
+        $null = [NativeDialog]::PostMessage($box, 0x0102, [IntPtr][int]$char, [IntPtr]::Zero) # WM_CHAR
     }
+    $null = Wait-Until { [NativeDialog]::Text($box) -eq $path }
     Invoke-Native 1
     try { $null = Wait-Until { Test-Path -LiteralPath $path } }
     catch {

@@ -10,6 +10,7 @@ function Start-TestSim {Start-Process -FilePath .\src\Plant.Simulator\bin\Debug\
 function Start-TestServer {Start-Process -FilePath .\src\Scada.Server\bin\Debug\net10.0\Scada.Server.exe -WorkingDirectory (Join-Path $PWD 'src\Scada.Server') -WindowStyle Hidden -PassThru}
 function Find-Ui($proc,$name){
     $proc.Refresh()
+    if($proc.MainWindowHandle -eq [IntPtr]::Zero){return}
     $window=[System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
     $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name)
     $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
