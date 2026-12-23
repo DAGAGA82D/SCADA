@@ -27,6 +27,13 @@ public static class OperationsApi
             if (status != 200) return Results.StatusCode(status);
             return password == null ? Results.NoContent() : Results.Json(password);
         });
+        app.MapPost("/api/password/{step:regex(^(prepare|confirm|cancel)$)}",
+            (HttpContext context, Sessions sessions, string step, PasswordInput request) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var (status, password) = sessions.ChangePassword(context, step, request.Password);
+            return password == null ? Results.StatusCode(status) : Results.Json(password);
+        });
         app.MapPost("/api/logout", (HttpContext context, Sessions sessions) =>
         {
             sessions.Logout(context);
@@ -47,3 +54,5 @@ public static class OperationsApi
         });
     }
 }
+
+public record PasswordInput(string? Password);

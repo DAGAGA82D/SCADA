@@ -73,45 +73,53 @@ public sealed partial class Sessions
         return db;
     }
 
+    // 由持有 gate 的呼叫端共用登入與重新驗證的鎖定規則。
+    string Verify(LoginRequest request, string action)
+    {
+        using var db = Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT name,hash,failures,lockedUntil FROM accounts WHERE name=$user";
+        var username = request.Username ?? "";
+        command.Parameters.AddWithValue("$user", username);
+        string role = "", hash = "";
+        int failures = 0;
+        long lockedUntil = 0;
+        using (var reader = command.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                role = reader.GetString(0);
+                hash = reader.GetString(1);
+                failures = reader.GetInt32(2);
+                lockedUntil = reader.GetInt64(3);
+            }
+        }
+
+        var now = clock.GetUtcNow();
+        if (role == "" || lockedUntil > now.UtcTicks)
+        {
+            Append(username, role, action, role == "" ? "拒絕" : "鎖定");
+            return "";
+        }
+        bool ok = request.Password is { Length: > 0 and <= 256 }
+            && hasher.VerifyHashedPassword(role, hash, request.Password) != PasswordVerificationResult.Failed;
+        failures = ok ? 0 : failures + 1;
+        bool locked = failures >= 5;
+        command.CommandText = "UPDATE accounts SET failures=$failures, lockedUntil=$until WHERE name=$user";
+        command.Parameters.AddWithValue("$failures", locked ? 0 : failures);
+        command.Parameters.AddWithValue("$until", locked ? now.AddMinutes(15).UtcTicks : 0);
+        command.ExecuteNonQuery();
+        Append(role, role, action, ok ? "成功" : locked ? "鎖定" : "拒絕");
+        return ok ? role : "";
+    }
+
     internal LoginResult? Login(LoginRequest request)
     {
         lock (gate)
         {
-            using var db = Open();
-            using var command = db.CreateCommand();
-            command.CommandText = "SELECT name,hash,failures,lockedUntil FROM accounts WHERE name=$user";
-            var username = request.Username ?? "";
-            command.Parameters.AddWithValue("$user", username);
-            string role = "", hash = "";
-            int failures = 0;
-            long lockedUntil = 0;
-            using (var reader = command.ExecuteReader())
-            {
-                if (reader.Read())
-                {
-                    role = reader.GetString(0);
-                    hash = reader.GetString(1);
-                    failures = reader.GetInt32(2);
-                    lockedUntil = reader.GetInt64(3);
-                }
-            }
-
+            var role = Verify(request, "登入");
+            if (role == "") return null;
             var now = clock.GetUtcNow();
-            if (role == "" || lockedUntil > now.UtcTicks)
-            {
-                Append(username, role, "登入", role == "" ? "拒絕" : "鎖定");
-                return null;
-            }
-            bool ok = request.Password is { Length: > 0 and <= 256 }
-                && hasher.VerifyHashedPassword(role, hash, request.Password) != PasswordVerificationResult.Failed;
-            failures = ok ? 0 : failures + 1;
-            bool locked = failures >= 5;
-            command.CommandText = "UPDATE accounts SET failures=$failures, lockedUntil=$until WHERE name=$user";
-            command.Parameters.AddWithValue("$failures", locked ? 0 : failures);
-            command.Parameters.AddWithValue("$until", locked ? now.AddMinutes(15).UtcTicks : 0);
-            command.ExecuteNonQuery();
-            Append(role, role, "登入", ok ? "成功" : locked ? "鎖定" : "拒絕");
-            if (!ok) return null;
             foreach (var token in tickets.Keys.Where(key => tickets[key].Expires <= now).ToArray())
                 tickets.Remove(token);
             var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
@@ -141,7 +149,11 @@ public sealed partial class Sessions
         {
             // 就算稽核寫入失敗，也一定要撤銷登入。
             try { Log(context, "登出", "成功"); }
-            finally { tickets.Remove(Token(context)); }
+            finally
+            {
+                tickets.Remove(Token(context));
+                if (pending?.Token == Token(context)) pending = null;
+            }
         }
     }
 
@@ -161,26 +173,84 @@ public sealed partial class Sessions
                 return (status, null);
             }
 
-            using var db = Open();
-            using var transaction = db.BeginTransaction();
-            using var command = db.CreateCommand();
-            command.Transaction = transaction;
+            if (reset && username == "Engineer")
+            {
+                Log(context, action, "403 必須分兩步變更");
+                return (403, null);
+            }
             string? password = reset ? Convert.ToHexString(RandomNumberGenerator.GetBytes(16)) : null;
-            command.CommandText = """
-                UPDATE accounts SET failures=0, lockedUntil=0, hash=COALESCE($hash, hash)
-                WHERE name=$name
-                """;
-            command.Parameters.AddWithValue("$name", username);
-            command.Parameters.AddWithValue("$hash", password == null
-                ? DBNull.Value : hasher.HashPassword(username, password));
-            if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("帳號資料不完整");
-            // 帳號變更與稽核一起提交，不把密碼存入稽核或初始密碼檔。
-            WriteAudit(db, transaction, role, role, action, "200 成功", null, null, null);
-            transaction.Commit();
-            foreach (var token in tickets.Keys.Where(key => tickets[key].Role == username).ToArray())
-                tickets.Remove(token);
+            UpdateAccount(role, username, action, password == null ? null : hasher.HashPassword(username, password));
             return (200, password);
         }
+    }
+
+    sealed record PendingChange(string Token, string Hash, DateTimeOffset Expires);
+    PendingChange? pending;
+
+    internal (int Status, string? Password) ChangePassword(HttpContext context, string step, string? input)
+    {
+        lock (gate)
+        {
+            var role = Role(context);
+            string action = "變更工程師密碼 " + step;
+            if (role != "Engineer")
+            {
+                Log(context, action, "拒絕");
+                return (role == null ? 401 : 403, null);
+            }
+
+            var token = Token(context);
+            if (step == "prepare")
+            {
+                if (Verify(new LoginRequest(role, input ?? ""), action) == "") return (400, null);
+                var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+                pending = new(token, hasher.HashPassword(role, password), clock.GetUtcNow().AddMinutes(5));
+                return (200, password);
+            }
+
+            if (pending?.Expires <= clock.GetUtcNow()) pending = null;
+            if (pending == null || pending.Token != token)
+            {
+                Log(context, action, "無有效申請");
+                return (409, null);
+            }
+            if (step == "cancel")
+            {
+                pending = null;
+                Log(context, action, "已取消");
+                return (204, null);
+            }
+            if (step != "confirm" || input?.Length != 32 ||
+                hasher.VerifyHashedPassword(role, pending.Hash, input) == PasswordVerificationResult.Failed)
+            {
+                Log(context, action, "拒絕");
+                return (400, null);
+            }
+            // 確認與撤銷登入都在同一把鎖內，第二次確認不能重複生效。
+            UpdateAccount(role, role, action, pending.Hash);
+            return (204, null);
+        }
+    }
+
+    void UpdateAccount(string role, string username, string action, string? hash)
+    {
+        using var db = Open();
+        using var transaction = db.BeginTransaction();
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE accounts SET failures=0, lockedUntil=0, hash=COALESCE($hash, hash)
+            WHERE name=$name
+            """;
+        command.Parameters.AddWithValue("$name", username);
+        command.Parameters.AddWithValue("$hash", (object?)hash ?? DBNull.Value);
+        if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("帳號資料不完整");
+        // 帳號變更與稽核一起提交，不把密碼存入稽核或初始密碼檔。
+        WriteAudit(db, transaction, role, role, action, "200 成功", null, null, null);
+        transaction.Commit();
+        foreach (var token in tickets.Keys.Where(key => tickets[key].Role == username).ToArray())
+            tickets.Remove(token);
+        if (username == "Engineer") pending = null;
     }
 
     internal void Log(HttpContext context, string action, string result, string? tag, double? oldValue, double? newValue)

@@ -11,7 +11,7 @@ public sealed class AccountsWindow : Window
 {
     readonly ComboBox account = new()
     {
-        ItemsSource = new[] { "Observer", "Operator", "Supervisor", "Engineer" },
+        Name = "TargetAccount", ItemsSource = new[] { "Observer", "Operator", "Supervisor", "Engineer" },
         SelectedIndex = 0, Margin = new Thickness(0, 8, 0, 16), Padding = new Thickness(8)
     };
     readonly TextBlock feedback = new() { TextWrapping = TextWrapping.Wrap, MinHeight = 62 };
@@ -47,16 +47,103 @@ public sealed class AccountsWindow : Window
             Background = Brushes.WhiteSmoke, Margin = new Thickness(12),
             Padding = new Thickness(16, 4, 16, 16), Child = panel
         });
-        panel.Children.Add(new TextBlock { Text = "選擇目標帳號。兩種操作都會登出該帳號的所有工作階段。",
+        panel.Children.Add(new TextBlock { Text = "選擇目標帳號。密碼變更或解鎖成功後，該帳號會全部登出。",
             Margin = new Thickness(0, 14, 0, 4), TextWrapping = TextWrapping.Wrap });
         panel.Children.Add(account);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 16) };
         panel.Children.Add(actions);
+        var input = new PasswordBox { Name = "ChangePassword", MaxLength = 256, Padding = new Thickness(6) };
+        var prompt = new TextBlock { Text = "目前密碼" };
+        var change = new Button { Content = "產生新密碼", Padding = new Thickness(12, 6, 12, 6) };
+        var cancel = new Button { Content = "取消", Visibility = Visibility.Collapsed, Width = 80 };
+        var self = new StackPanel { Visibility = Visibility.Collapsed };
+        self.Children.Add(prompt);
+        self.Children.Add(input);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 10) };
+        buttons.Children.Add(change);
+        buttons.Children.Add(cancel);
+        self.Children.Add(buttons);
+        bool confirming = false;
+
+        void SetStep(bool confirm)
+        {
+            confirming = confirm;
+            input.Clear();
+            prompt.Text = confirm ? "再次輸入新密碼" : "目前密碼";
+            change.Content = confirm ? "確認變更並登出" : "產生新密碼";
+            cancel.Visibility = confirm ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        async Task SendStep(string step)
+        {
+            if (busy) return;
+            busy = true;
+            self.IsEnabled = actions.IsEnabled = account.IsEnabled = false;
+            HideSecret();
+            try
+            {
+                using var api = CreateClient(token);
+                var request = new { Password = step == "cancel" ? "" : input.Password };
+                input.Clear();
+                using var response = await api.PostAsJsonAsync($"http://127.0.0.1:15030/api/password/{step}", request);
+                if (response.StatusCode == HttpStatusCode.BadRequest)
+                {
+                    feedback.Text = confirming ? "新密碼不符，請重新輸入。" : "目前密碼錯誤或帳號已鎖定。";
+                    return;
+                }
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (response.StatusCode is not (HttpStatusCode.Conflict or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+                        response.EnsureSuccessStatusCode();
+                    Clear();
+                    SetStep(false);
+                    feedback.Text = response.StatusCode == HttpStatusCode.Conflict
+                        ? "申請已失效，請重新產生。" : "請重新以工程師身分登入。";
+                    return;
+                }
+                if (step == "prepare")
+                {
+                    issued = await response.Content.ReadFromJsonAsync<string>();
+                    reveal.IsEnabled = true;
+                    HideSecret();
+                    SetStep(true);
+                    feedback.Text = "請按住查看並保存新密碼，於 5 分鐘內再次輸入。確認前原密碼仍有效。";
+                    return;
+                }
+                SessionRevoked = step == "confirm";
+                Clear();
+                SetStep(false);
+                feedback.Text = SessionRevoked ? "密碼已變更。請關閉視窗，以新密碼重新登入。" : "已取消，原密碼仍有效。";
+            }
+            catch (Exception)
+            {
+                feedback.Text = step == "confirm"
+                    ? "結果未知。請保存下方新密碼，關窗後先用新密碼登入，若失敗再試原密碼。"
+                    : "無法確認伺服器回應，原密碼未變更。";
+                if (step == "confirm") SessionRevoked = true;
+            }
+            finally
+            {
+                busy = false;
+                self.IsEnabled = !SessionRevoked;
+                actions.IsEnabled = account.IsEnabled = !confirming && !SessionRevoked;
+            }
+        }
+        change.Click += async (_, _) => await SendStep(confirming ? "confirm" : "prepare");
+        cancel.Click += async (_, _) => await SendStep("cancel");
+        panel.Children.Add(self);
         foreach (bool reset in new[] { false, true })
         {
             var button = new Button { Content = reset ? "重設密碼並解鎖" : "僅解除鎖定",
                 Background = reset ? Brushes.LightPink : Brushes.LightBlue,
                 Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 10, 0) };
+            if (reset) account.SelectionChanged += (_, _) =>
+            {
+                bool engineer = (string)account.SelectedItem == "Engineer";
+                button.Visibility = engineer ? Visibility.Collapsed : Visibility.Visible;
+                self.Visibility = engineer ? Visibility.Visible : Visibility.Collapsed;
+                input.Clear();
+            };
             button.Click += async (_, _) =>
             {
                 if (busy) return;
@@ -71,9 +158,7 @@ public sealed class AccountsWindow : Window
                 feedback.Text = "等待伺服器確認…";
                 try
                 {
-                    using var api = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
-                        { Timeout = TimeSpan.FromSeconds(5) };
-                    api.DefaultRequestHeaders.Authorization = new("Bearer", token);
+                    using var api = CreateClient(token);
                     string operation = reset ? "reset" : "unlock";
                     using var response = await api.PostAsync($"http://127.0.0.1:15030/api/accounts/{name}/{operation}", null);
                     if (!response.IsSuccessStatusCode)
@@ -118,7 +203,20 @@ public sealed class AccountsWindow : Window
         Deactivated += (_, _) => HideSecret();
         account.SelectionChanged += (_, _) => Clear();
         Closing += (_, e) => e.Cancel = busy;
-        Closed += (_, _) => Clear();
+        Closed += async (_, _) =>
+        {
+            Clear();
+            input.Clear();
+            if (confirming && !SessionRevoked) await SendStep("cancel");
+        };
+    }
+
+    static HttpClient CreateClient(string token)
+    {
+        var api = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+        api.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        return api;
     }
 
     void HideSecret() => secret.Text = issued == null ? "" : "••••••••••••••••";
