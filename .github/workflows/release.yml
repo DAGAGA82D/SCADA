@@ -15,10 +15,14 @@ jobs:
       run:
         shell: powershell
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # 建置過程不需要儲存庫權杖
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      - name: 還原套件並檢查弱點
+        run: dotnet restore SCADA.slnx -p:NuGetAuditMode=all "-warnaserror:NU1903;NU1904"
       - name: 單元測試
         run: dotnet test SCADA.slnx -c Release
       - name: 產生展示包

@@ -18,8 +18,10 @@ jobs:
     runs-on: windows-latest # WPF 只能在 Windows 建置
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # 建置過程不需要儲存庫權杖
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       # 含間接相依套件，發現高風險（NU1903）或重大（NU1904）弱點時失敗。
@@ -29,7 +31,7 @@ jobs:
         run: dotnet build SCADA.slnx -c Release --no-restore
       - name: 單元測試
         run: dotnet test SCADA.slnx -c Release --no-build --logger trx --results-directory TestResults
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: test-results
@@ -45,8 +47,10 @@ jobs:
       run:
         shell: powershell # 腳本使用 Windows PowerShell 5.1 的 UI Automation
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # 建置過程不需要儲存庫權杖
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - run: dotnet build SCADA.slnx

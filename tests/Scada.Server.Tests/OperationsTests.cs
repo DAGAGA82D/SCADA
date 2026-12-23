@@ -243,6 +243,49 @@ public sealed class OperationsTests : IDisposable
     }
 
     [Fact]
+    public void AnonymousRequestsCannotHideOrBloatAudit()
+    {
+        var sessions = new Sessions(folder);
+        Assert.NotNull(sessions.Login(Account("Engineer")));
+        using (var db = OpenOperations()) // 直接寫入大量拒絕紀錄，比逐筆呼叫快
+            Run(db, """
+                WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<300)
+                INSERT INTO audit(utc,username,role,action,result) SELECT i,'','','查閱稽核','拒絕' FROM n;
+                WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<300)
+                INSERT INTO audit(utc,username,role,action,result) SELECT i,'Operator','Operator','登入','鎖定' FROM n;
+                """);
+        Assert.Null(sessions.Login(new(new string('x', 100_000) + "\n200 成功", "x")));
+        var rows = sessions.Recent();
+        Assert.Contains(rows, r => r is { Username: "Engineer", Result: "成功" });
+        Assert.Equal(51, rows.Length);
+        Assert.Equal(200, rows[0].Username.Length);
+        sessions.Log(new DefaultHttpContext(), "第一行\r\n第二行", "拒絕");
+        Assert.Equal("第一行  第二行", sessions.Recent()[0].Action);
+    }
+
+    [Theory]
+    [InlineData("GET", "Origin", "https://evil.example", "", 403)]
+    [InlineData("POST", "Origin", "null", "", 403)]
+    [InlineData("GET", "Sec-Fetch-Site", "cross-site", "no-cors", 403)]
+    [InlineData("GET", "Sec-Fetch-Site", "cross-site", "navigate", 200)] // 點連結開啟
+    [InlineData("GET", "Sec-Fetch-Site", "none", "navigate", 200)]       // 直接輸入網址
+    [InlineData("POST", "X-None", "1", "", 200)]                         // 中控畫面不送瀏覽器標頭
+    public async Task RequestsFromOtherWebSitesAreRejected(string method, string header, string value, string mode, int expected)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        app.UseBrowserGuard();
+        app.Map("/probe", () => "ok");
+        await app.StartAsync();
+        using var client = new HttpClient();
+        using var request = new HttpRequestMessage(new(method), app.Urls.Single() + "/probe");
+        request.Headers.Add(header, value);
+        if (mode != "") request.Headers.Add("Sec-Fetch-Mode", mode);
+        Assert.Equal(expected, (int)(await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
     public void NewDatabaseKeepsOldPasswordFileAside()
     {
         _ = new Sessions(folder);

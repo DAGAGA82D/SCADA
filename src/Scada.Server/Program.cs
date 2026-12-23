@@ -7,7 +7,13 @@ using Scada.Server.Operations;
 using Shared;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 15030));
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Listen(IPAddress.Loopback, 15030);
+    options.Limits.MaxRequestBodySize = BrowserGuard.MaxBodyBytes;
+});
+// 寫在程式裡，從任何資料夾啟動都有效。只接受本機名稱，防止外部網域改指向本機來冒充。
+builder.Configuration.AddInMemoryCollection([new("AllowedHosts", "127.0.0.1;localhost")]);
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<Collector>();
 builder.Services.AddSingleton<LiveState>();
@@ -25,6 +31,7 @@ if (builder.Configuration["StopEventName"] is { Length: > 0 } stopEvent)
         new StopSignal(stopEvent, services.GetRequiredService<IHostApplicationLifetime>()));
 
 var app = builder.Build();
+app.UseBrowserGuard();
 app.MapHub<LiveHub>("/live");
 app.MapEnergyReports();
 app.MapGet("/api/latest", (LiveState state) =>

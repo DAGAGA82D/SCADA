@@ -199,6 +199,10 @@ public sealed partial class Sessions
         WriteAudit(db, null, user, role, action, result, tag, oldValue, newValue);
     }
 
+    // 用戶端傳來的文字可能很長或含換行。截短並換成空白，避免塞滿磁碟或混淆稽核畫面。
+    static string Clean(string text) =>
+        new(text.Take(200).Select(c => char.IsControl(c) ? ' ' : c).ToArray());
+
     void WriteAudit(SqliteConnection db, SqliteTransaction? transaction, string user,
         string role, string action, string result, string? tag, double? oldValue, double? newValue)
     {
@@ -209,11 +213,11 @@ public sealed partial class Sessions
             VALUES($time,$user,$role,$action,$result,$tag,$old,$new)
             """;
         command.Parameters.AddWithValue("$time", clock.GetUtcNow().UtcTicks);
-        command.Parameters.AddWithValue("$user", user);
+        command.Parameters.AddWithValue("$user", Clean(user));
         command.Parameters.AddWithValue("$role", role);
-        command.Parameters.AddWithValue("$action", action);
+        command.Parameters.AddWithValue("$action", Clean(action));
         command.Parameters.AddWithValue("$result", result);
-        command.Parameters.AddWithValue("$tag", (object?)tag ?? DBNull.Value);
+        command.Parameters.AddWithValue("$tag", (object?)(tag == null ? null : Clean(tag)) ?? DBNull.Value);
         command.Parameters.AddWithValue("$old", (object?)oldValue ?? DBNull.Value);
         command.Parameters.AddWithValue("$new", (object?)newValue ?? DBNull.Value);
         command.ExecuteNonQuery();
@@ -223,7 +227,16 @@ public sealed partial class Sessions
     {
         using var db = Open();
         using var command = db.CreateCommand();
-        command.CommandText = "SELECT utc,username,role,action,result FROM audit ORDER BY id DESC LIMIT 200";
+        // 登入失敗或未登入的要求任何人都能大量產生，另外限量，才不會把真正的操作擠出畫面。
+        command.CommandText = """
+            SELECT utc,username,role,action,result FROM audit WHERE id IN (
+                SELECT id FROM (SELECT id FROM audit
+                    WHERE role<>'' AND NOT (action='登入' AND result<>'成功') ORDER BY id DESC LIMIT 200)
+                UNION ALL
+                SELECT id FROM (SELECT id FROM audit
+                    WHERE role='' OR (action='登入' AND result<>'成功') ORDER BY id DESC LIMIT 50))
+            ORDER BY id DESC
+            """;
         using var reader = command.ExecuteReader();
         var items = new List<AuditItem>();
         while (reader.Read())
