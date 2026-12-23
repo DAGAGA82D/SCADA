@@ -82,7 +82,7 @@ dotnet run --project HelloWpf
 
 ## 展示版與測試資料
 
-Windows x64 展示包 `output/SCADA-win-x64.zip` 隨附 .NET 執行環境。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)執行 `.\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
+Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本專案 GitHub 頁面的 Releases 下載，或執行 `Publish.ps1` 在 `output\release` 產生。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)執行 `.\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
 
 預設資料夾是 `%LOCALAPPDATA%\ScadaDemo`。更換程式目錄或重啟伺服器仍會沿用該資料夾。教官站重置機組會改變模擬狀態，既有帳號、稽核與歷史資料仍保留。
 
@@ -92,7 +92,7 @@ Windows x64 展示包 `output/SCADA-win-x64.zip` 隨附 .NET 執行環境。完�
 | `di.db` | 接點動作、復歸及事件當時的警報分類 |
 | `alarms.db` | 警報狀態變更紀錄 |
 | `operations.db` | 帳號、稽核、類比警報定值與各站 DI 警報觸發選擇 |
-| `accounts.txt` | 首次建立帳號時產生的密碼。妥善保管後移走明文檔，重啟不會重新產生。若刪除 `operations.db`，會建立新帳號與新密碼檔，舊密碼檔改名為 `accounts-old-時間.txt`，內容已無效，可自行刪除。 |
+| `accounts.txt` | 首次建立帳號時產生的密碼。建立時只允許目前的 Windows 使用者、SYSTEM 與系統管理員存取。妥善保管後移走明文檔，重啟不會重新產生。若刪除 `operations.db`，會建立新帳號與新密碼檔，舊密碼檔改名為 `accounts-old-時間.txt`，內容已無效，可自行刪除。 |
 
 要從空白資料開始驗收，可在解壓目錄另開 PowerShell 視窗，執行下列指令。每次執行會建立獨立資料夾。測試登入資料也在這個新資料夾，請勿將帳號檔或資料庫放入展示包。
 

@@ -19,6 +19,10 @@ builder.Services.AddSingleton(_ => new AlarmEngine(folder));
 builder.Services.AddOperations(folder);
 builder.Services.AddSingleton(_ => new DiJournal(folder));
 builder.Services.AddHostedService<LiveWorker>();
+// 啟動腳本用 --StopEventName 指定具名事件，之後就能通知伺服器正常停止。沒有指定時功能不啟用。
+if (builder.Configuration["StopEventName"] is { Length: > 0 } stopEvent)
+    builder.Services.AddHostedService(services =>
+        new StopSignal(stopEvent, services.GetRequiredService<IHostApplicationLifetime>()));
 
 var app = builder.Build();
 app.MapHub<LiveHub>("/live");
