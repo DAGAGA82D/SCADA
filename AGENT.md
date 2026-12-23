@@ -4,9 +4,9 @@
 
 ## 目前狀態
 
-- **階段**：M1 至 M6 已完成跨階段複審，正在準備 [v1.1.0](docs/releases/v1.1.0.md)。使用方式見[操作手冊](docs/DEMO.md)。
+- **階段**：M1 至 M6 已完成跨階段複審，[v1.1.0](docs/releases/v1.1.0.md) 已於 2026-12-24 發佈。使用方式見[操作手冊](docs/DEMO.md)。
 - **審查**：2026-12-23 的發現與處理結果見[修正紀錄](docs/plan/review-log.md)。
-- **下一步**：依 [M6](docs/plan/M6.md) 核對展示包、乾淨環境與影片。各階段正式簽核與口頭解說保留。
+- **下一步**：依 [M6](docs/plan/M6.md) 完成乾淨環境驗收與示範影片，再補各階段的口頭解說與[正式簽核](docs/plan/roadmap.md#尚未簽核)。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
 
 ## 怎麼讀這份文件
@@ -20,11 +20,11 @@
 | 你要做的事 | 先讀 | 需要數值時再查 |
 | --- | --- | --- |
 | 準備發佈或升級 | [版本說明](docs/releases/v1.1.0.md)、[M6](docs/plan/M6.md) | [安裝與發佈](docs/setup.md) |
-| 開始或繼續目前階段 | [M4](docs/plan/M4.md)、[M5](docs/plan/M5.md)、[M6](docs/plan/M6.md) | [驗收測試](docs/reference/acceptance-tests.md) |
+| 開始或繼續目前階段 | [M6](docs/plan/M6.md) | [驗收測試](docs/reference/acceptance-tests.md) |
 | 決定程式放哪個區塊 | [功能區塊](docs/design/modules.md) | |
 | 審查寫好的程式 | [Code Review 流程](docs/plan/code-review.md) | |
 | 查審查發現與修正結果 | [修正紀錄](docs/plan/review-log.md) | |
-| 看整體進度 | [路線圖](docs/plan/roadmap.md) | |
+| 看整體進度與簽核 | [路線圖](docs/plan/roadmap.md) | |
 | 判斷功能該不該做 | [範圍](docs/design/scope.md) | |
 | 寫機組模型 | [模擬對象](docs/design/plant-model.md) | [點位表](docs/reference/tags.md) |
 | 寫自動控制 | [控制迴路](docs/design/control.md) | [點位表](docs/reference/tags.md) |
@@ -57,6 +57,6 @@
 ## 維護這份文件
 
 - 本檔保持在 80 行以內；細節寫到下層，這裡只放連結。
-- 階段或步驟完成時，更新「目前狀態」與該階段計畫的勾選框。
-- 進入新階段時才寫它的計畫檔，並把上表第一列改指向它。
-- `docs/` 是唯一依據；claude.ai 上的兩本手冊停留在 2026-12-21 的內容。
+- 階段或步驟完成時，更新「目前狀態」、[路線圖](docs/plan/roadmap.md)與該階段計畫的勾選框。
+- 進入新階段時才寫它的計畫檔，並把上表「目前階段」改指向它。階段結束後把仍有用的內容併入設計文件或審查紀錄，再刪除計畫檔。
+- `docs/` 是唯一依據；claude.ai 上的產品設計手冊與安裝手冊是 2026-12-24 同步的副本。

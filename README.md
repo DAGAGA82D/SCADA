@@ -6,7 +6,7 @@
 
 ## 版本與升級
 
-本頁說明 v1.1.0 候選版。下載時請核對 [Releases](https://github.com/DAGAGA82D/SCADA/releases) 的版本標籤。v1.0.0 沒有工程師一次性復原碼。升級前先正常停止所有程式，備份資料目錄，再依[升級步驟](docs/DEMO.md#從-v100-升級)執行。
+目前版本是 [v1.1.0](https://github.com/DAGAGA82D/SCADA/releases/tag/v1.1.0)，2026-12-24 發佈。v1.0.0 沒有工程師一次性復原碼。升級前先正常停止所有程式，備份資料目錄，再依[升級步驟](docs/DEMO.md#從-v100-升級)執行。
 
 ## 執行 Windows 展示包
 
@@ -103,7 +103,7 @@ dotnet run --project src/Plant.Station
 3. 按「重置至滿載」再試其他情境。T03 測試備用泵，T05 卡住傳送器 A 並短暫停水，T06 提高冷凝器壓力，T07 模擬斷路器意外開啟。觀察短暫偏差或轉速峰值建議用 1 ×。
 4. 測試手動跳機時先勾選掀蓋，再按任一跳脫鍵。通訊失效時停用指令，舊數值加刪除線。
 
-[保護表](docs/reference/trip-matrix.md) · [命令與點位](docs/reference/tags.md) · [M2 計畫](docs/plan/M2-virtual-plc.md)
+[保護表](docs/reference/trip-matrix.md) · [命令與點位](docs/reference/tags.md)
 
 僅限本機教學。三站共用 127.0.0.1 的 TCP 15020，無身分驗證，本機其他程式也能操作模擬器。操作站以 FluentModbus 連線，伺服器自行實作 FC02、FC04 和限命令區的 FC16。B、C 水位共用同一量測值。油壓、燃氣壓力、振動與部分電氣量使用額定值或簡化估算。重置會建立新的滿載模型，不模擬重新併網。
 
@@ -135,7 +135,7 @@ dotnet run --project src/Plant.Simulator
 
 ## 模型限制與調校
 
-額定值與時間常數依 [M1 計畫](docs/plan/M1-plant-model.md) 和 [點位表](docs/reference/tags.md)。以下為教學模型假設，未經實機校準。
+額定值與時間常數依[模擬對象](docs/design/plant-model.md#模型參數)和[點位表](docs/reference/tags.md)。以下為教學模型假設，未經實機校準。
 
 - 隨機種子 101。熱值擾動輸入 ±2%，以 5 秒一階延遲平滑。水位雜訊 ±1 mm，汽壓雜訊 ±0.005 MPa。
 - 以滿載為基準，蒸汽流量隨汽門開度和相對汽壓平方根變化。汽泡膨脹按熱量不平衡比例換算，係數 150 mm、延遲 4 秒。

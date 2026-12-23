@@ -34,7 +34,7 @@ flowchart TB
   C2 ==>|直接連線| HOST
 ```
 
-第 6 個專案是 `Shared`，只放點位定義與訊息格式，供其他專案共用，本身沒有功能。
+第 6 個專案是 `Shared`，只放訊息格式，供 `Scada.Server` 與 `Scada.Hmi` 共用，本身沒有功能。
 
 ## 區塊清單
 
@@ -52,8 +52,6 @@ flowchart TB
 | B5 登入、權限與推送 | API、身分、角色、即時推送 | 業務計算 | M3、M5 |
 | C1 中控畫面 | 顯示資料、接受操作 | 任何安全判斷 | M3 到 M5 |
 | C2 獨立操作站 | 緊急按鈕、教官操作 | 經過 SCADA | M2 |
-
-C2 在 M2 先做簡單可用的版本。原先規劃後續統一兩套畫面的外觀，這次的中控畫面調整只涉及 C1 及其伺服器資料來源。
 
 ## 接點與電力報表的實作位置
 
@@ -82,9 +80,9 @@ SCADA 端不能引用機組程式，是為了確保日後能換成真實 PLC。
 <summary>資料夾配置</summary>
 
 ```text
-H:\SCADA
+SCADA
 ├─ src
-│  ├─ Shared             點位定義、訊息格式
+│  ├─ Shared             訊息格式
 │  ├─ Plant.Core
 │  │  ├─ Model           A1
 │  │  ├─ Control         A2
@@ -96,18 +94,17 @@ H:\SCADA
 │  ├─ Scada.Server
 │  │  ├─ Acquisition     B1
 │  │  ├─ Alarms          B2
-│  │  ├─ Storage         B3
-│  │  ├─ Commands        B4
-│  │  └─ Access          B5
+│  │  ├─ Storage         B3 歷史、接點、報表
+│  │  ├─ Operations      B4 指令，B5 登入與權限，B3 稽核
+│  │  └─ Access          B5 即時推送、來源檢查
 │  └─ Scada.Hmi          C1（WPF）
 └─ tests
    ├─ Plant.Core.Tests
    ├─ Plant.Simulator.Tests
    ├─ Scada.Server.Tests
-   └─ Scada.Hmi.Tests
+   ├─ Scada.Hmi.Tests
+   └─ Test-*.ps1         畫面、啟動腳本與展示包測試
 ```
-
-專案做到該階段才建立，不預先建立空專案。
 
 </details>
 
@@ -122,6 +119,7 @@ H:\SCADA
 | B2 | 餵入一串數值，檢查警報狀態變化 |
 | B3 | 使用暫時的 SQLite 檔案 |
 | B4、B5 | 呼叫 API，檢查結果碼、權限與稽核紀錄 |
-| C1、C2 | 測試 ViewModel，畫面外觀以人工檢查 |
+| C1 | `Scada.Hmi.Tests` 測總覽狀態、趨勢、列印與匯出，`tests/Test-*.ps1` 操作真實視窗 |
+| C2 | `Test-Scenarios.ps1`、`Test-Buttons.ps1` 操作教官站，畫面外觀以人工檢查 |
 
 </details>
