@@ -17,9 +17,9 @@ public sealed class AccountsWindow : Window
     readonly TextBlock feedback = new() { TextWrapping = TextWrapping.Wrap, MinHeight = 62 };
     readonly TextBlock secret = new()
     {
-        FontFamily = new FontFamily("Consolas"), FontSize = 17, VerticalAlignment = VerticalAlignment.Center
+        Name = "IssuedNewPassword", FontFamily = new FontFamily("Consolas"), FontSize = 17, VerticalAlignment = VerticalAlignment.Center
     };
-    readonly Button reveal = new() { Content = "按住查看", IsEnabled = false, Background = Brushes.LightBlue };
+    readonly Button reveal = new() { Name = "RevealNewPassword", Content = "按住查看", IsEnabled = false, Background = Brushes.LightBlue };
     string? issued;
     bool busy;
     public bool SessionRevoked { get; private set; }
@@ -88,7 +88,7 @@ public sealed class AccountsWindow : Window
                 using var response = await api.PostAsJsonAsync($"http://127.0.0.1:15030/api/password/{step}", request);
                 if (response.StatusCode == HttpStatusCode.BadRequest)
                 {
-                    feedback.Text = confirming ? "新密碼不符，請重新輸入。" : "目前密碼錯誤或帳號已鎖定。";
+                    feedback.Text = confirming ? "新密碼不符，請重新輸入。" : "請確認目前密碼，連續錯誤請稍後再試。";
                     return;
                 }
                 if (!response.IsSuccessStatusCode)
@@ -153,7 +153,8 @@ public sealed class AccountsWindow : Window
                     "確認帳號操作", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
                     != MessageBoxResult.Yes) return;
                 busy = true;
-                account.IsEnabled = actions.IsEnabled = false;
+                input.Clear();
+                self.IsEnabled = account.IsEnabled = actions.IsEnabled = false;
                 Clear();
                 feedback.Text = "等待伺服器確認…";
                 try
@@ -184,11 +185,25 @@ public sealed class AccountsWindow : Window
                 finally
                 {
                     busy = false;
-                    account.IsEnabled = actions.IsEnabled = !SessionRevoked;
+                    self.IsEnabled = account.IsEnabled = actions.IsEnabled = !SessionRevoked;
                 }
             };
             actions.Children.Add(button);
         }
+        var enroll = new Button
+        {
+            Name = "EnrollRecovery", Content = "建立或換發復原碼", Padding = new Thickness(12, 6, 12, 6),
+            Margin = new Thickness(10, 0, 0, 0), Visibility = Visibility.Collapsed
+        };
+        actions.Children.Add(enroll);
+        account.SelectionChanged += (_, _) =>
+            enroll.Visibility = (string)account.SelectedItem == "Engineer" ? Visibility.Visible : Visibility.Collapsed;
+        enroll.Click += (_, _) =>
+        {
+            input.Clear();
+            Clear();
+            new RecoveryWindow(token) { Owner = this }.ShowDialog();
+        };
         panel.Children.Add(feedback);
         var row = new DockPanel { Height = 36 };
         DockPanel.SetDock(reveal, Dock.Right);
@@ -202,20 +217,29 @@ public sealed class AccountsWindow : Window
         reveal.MouseLeave += (_, _) => HideSecret();
         Deactivated += (_, _) => HideSecret();
         account.SelectionChanged += (_, _) => Clear();
-        Closing += (_, e) => e.Cancel = busy;
-        Closed += async (_, _) =>
+        bool allowClose = false;
+        Closing += async (_, e) =>
+        {
+            if (allowClose) return;
+            e.Cancel = busy || (confirming && !SessionRevoked);
+            if (busy || !e.Cancel) return;
+            // 先等取消回應，再讓使用者開下一個視窗，以免取消到同次登入的新申請。
+            await SendStep("cancel");
+            allowClose = true;
+            await Dispatcher.InvokeAsync(Close);
+        };
+        Closed += (_, _) =>
         {
             Clear();
             input.Clear();
-            if (confirming && !SessionRevoked) await SendStep("cancel");
         };
     }
 
-    static HttpClient CreateClient(string token)
+    internal static HttpClient CreateClient(string? token)
     {
         var api = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(5) };
-        api.DefaultRequestHeaders.Authorization = new("Bearer", token);
+        if (token != null) api.DefaultRequestHeaders.Authorization = new("Bearer", token);
         return api;
     }
 

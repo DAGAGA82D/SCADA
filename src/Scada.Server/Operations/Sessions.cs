@@ -31,6 +31,9 @@ public sealed partial class Sessions
             CREATE TABLE IF NOT EXISTS accounts(
                 name TEXT PRIMARY KEY COLLATE NOCASE, hash TEXT NOT NULL,
                 failures INTEGER DEFAULT 0, lockedUntil INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS recovery(
+                id INTEGER PRIMARY KEY CHECK(id=1), hash TEXT NOT NULL,
+                failures INTEGER NOT NULL DEFAULT 0, lockedUntil INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS audit(
                 id INTEGER PRIMARY KEY, utc INTEGER NOT NULL, username TEXT, role TEXT,
                 action TEXT, result TEXT, tag TEXT, oldValue REAL, newValue REAL);
@@ -103,13 +106,14 @@ public sealed partial class Sessions
         }
         bool ok = request.Password is { Length: > 0 and <= 256 }
             && hasher.VerifyHashedPassword(role, hash, request.Password) != PasswordVerificationResult.Failed;
-        failures = ok ? 0 : failures + 1;
-        bool locked = failures >= 5;
+        // 第 5 次錯誤起依序等待 1、2、4、8 秒。等待中的要求已在上方返回，不會延長期限。
+        failures = ok ? 0 : Math.Min(failures + 1, 8);
+        int waitSeconds = failures switch { 5 => 1, 6 => 2, 7 => 4, 8 => 8, _ => 0 };
         command.CommandText = "UPDATE accounts SET failures=$failures, lockedUntil=$until WHERE name=$user";
-        command.Parameters.AddWithValue("$failures", locked ? 0 : failures);
-        command.Parameters.AddWithValue("$until", locked ? now.AddMinutes(15).UtcTicks : 0);
+        command.Parameters.AddWithValue("$failures", failures);
+        command.Parameters.AddWithValue("$until", waitSeconds > 0 ? now.AddSeconds(waitSeconds).UtcTicks : 0);
         command.ExecuteNonQuery();
-        Append(role, role, action, ok ? "成功" : locked ? "鎖定" : "拒絕");
+        Append(role, role, action, ok ? "成功" : waitSeconds > 0 ? "鎖定" : "拒絕");
         return ok ? role : "";
     }
 
@@ -153,6 +157,7 @@ public sealed partial class Sessions
             {
                 tickets.Remove(Token(context));
                 if (pending?.Token == Token(context)) pending = null;
+                if (recovery?.Token == Token(context)) recovery = null;
             }
         }
     }
@@ -248,9 +253,18 @@ public sealed partial class Sessions
         // 帳號變更與稽核一起提交，不把密碼存入稽核或初始密碼檔。
         WriteAudit(db, transaction, role, role, action, "200 成功", null, null, null);
         transaction.Commit();
+        RevokeSessions(username);
+    }
+
+    void RevokeSessions(string username)
+    {
         foreach (var token in tickets.Keys.Where(key => tickets[key].Role == username).ToArray())
             tickets.Remove(token);
-        if (username == "Engineer") pending = null;
+        if (username == "Engineer")
+        {
+            pending = null;
+            recovery = null;
+        }
     }
 
     internal void Log(HttpContext context, string action, string result, string? tag, double? oldValue, double? newValue)

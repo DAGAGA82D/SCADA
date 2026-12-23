@@ -317,7 +317,10 @@
      <TextBox x:Name="Username" Padding="8" Margin="0,6,0,14" MaxLength="64"/>
      <TextBlock Text="密碼"/>
      <PasswordBox x:Name="Password" Padding="8" Margin="0,6,0,18" MaxLength="256"/>
-     <Button x:Name="SignIn" Content="確認登入" IsDefault="True" Click="Login"/>
+     <UniformGrid Columns="2">
+      <Button x:Name="SignIn" Content="確認登入" IsDefault="True" Click="Login"/>
+      <Button x:Name="RecoverEngineer" Content="工程師帳號復原" Click="RecoverAccount"/>
+     </UniformGrid>
      <TextBlock Text="離開操作站前請登出。" Foreground="#5F7280" Margin="3,12"/>
     </StackPanel>
    </Border>

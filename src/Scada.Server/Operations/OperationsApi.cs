@@ -34,6 +34,12 @@ public static class OperationsApi
             var (status, password) = sessions.ChangePassword(context, step, request.Password);
             return password == null ? Results.StatusCode(status) : Results.Json(password);
         });
+        app.MapPost("/api/recovery/{step:regex(^(enroll|prepare|confirm)$)}",
+            (HttpContext context, Sessions sessions, string step, RecoveryInput request) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return sessions.Recover(context, step, request);
+        });
         app.MapPost("/api/logout", (HttpContext context, Sessions sessions) =>
         {
             sessions.Logout(context);
