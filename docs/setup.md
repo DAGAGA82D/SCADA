@@ -92,7 +92,7 @@ Windows x64 展示包 `output/SCADA-win-x64.zip` 隨附 .NET 執行環境。完�
 | `di.db` | 接點動作、復歸及事件當時的警報分類 |
 | `alarms.db` | 警報狀態變更紀錄 |
 | `operations.db` | 帳號、稽核、類比警報定值與各站 DI 警報觸發選擇 |
-| `accounts.txt` | 首次建立帳號時產生的密碼。妥善保管後移走明文檔，重啟不會重新產生。 |
+| `accounts.txt` | 首次建立帳號時產生的密碼。妥善保管後移走明文檔，重啟不會重新產生。若刪除 `operations.db`，會建立新帳號與新密碼檔，舊密碼檔改名為 `accounts-old-時間.txt`，內容已無效，可自行刪除。 |
 
 要從空白資料開始驗收，可在解壓目錄另開 PowerShell 視窗，執行下列指令。每次執行會建立獨立資料夾。測試登入資料也在這個新資料夾，請勿將帳號檔或資料庫放入展示包。
 
@@ -103,6 +103,26 @@ Write-Output $env:HistoryDirectory
 ```
 
 若要驗證重啟後資料是否保留，在同一視窗只重跑 `.\Start.ps1`。測試結束後關閉該 PowerShell 視窗，再從一般視窗啟動即可使用原資料。備份時先停止服務，再複製整個資料夾。
+
+## 自動檢查與發佈（CI/CD）
+
+CI（持續整合）是每次推送程式碼後，由 GitHub 自動建置與測試。CD（持續交付）是推送版本標籤後，自動打包並建立下載頁。專案推送到 GitHub 後才會開始執行。
+
+| 檔案 | 何時執行 | 內容 |
+| --- | --- | --- |
+| `.github/workflows/ci.yml` | 推送 `main` 或開 PR | 檢查套件弱點、Release 建置、全部單元測試。手動觸發時加跑四支桌面 UI 測試 |
+| `.github/workflows/release.yml` | 推送 `v1.2.3` 格式的標籤 | 單元測試、產生展示包、冒煙測試、建立 GitHub Release 並附 SHA-256 |
+
+同樣的步驟可在本機執行。先關閉執行中的示範程式，UI 測試期間請勿操作滑鼠與鍵盤。
+
+```powershell
+dotnet build SCADA.slnx
+powershell -ExecutionPolicy Bypass -File tests\Test-Buttons.ps1   # 逐一測試功能鍵，約一分鐘
+powershell -ExecutionPolicy Bypass -File Publish.ps1             # 展示包輸出到 output\release
+powershell -ExecutionPolicy Bypass -File tests\Test-Package.ps1 output\release\SCADA-win-x64
+```
+
+自動產生的展示包不含示範影片，因為影片位於 Git 忽略的 `output`。
 
 ## 常見問題
 

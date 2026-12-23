@@ -1,0 +1,33 @@
+# 持續交付：推送 v1.2.3 格式的標籤時，測試、打包並建立 GitHub Release。
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write # 建立 Release 需要
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: 單元測試
+        run: dotnet test SCADA.slnx -c Release
+      - name: 產生展示包
+        run: .\Publish.ps1 -Version $env:GITHUB_REF_NAME.TrimStart('v')
+      - name: 展示包冒煙測試
+        run: .\tests\Test-Package.ps1 output\release\SCADA-win-x64
+      - name: 建立 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME output\release\SCADA-win-x64.zip output\release\SCADA-win-x64.zip.sha256 --verify-tag --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

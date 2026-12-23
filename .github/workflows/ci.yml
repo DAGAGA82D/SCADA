@@ -1,0 +1,56 @@
+# 持續整合：推送到 main 或開 PR 時，建置並執行全部單元測試。
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # 手動執行時會加跑桌面 UI 測試
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-latest # WPF 只能在 Windows 建置
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      # 含間接相依套件，發現高風險（NU1903）或重大（NU1904）弱點時失敗。
+      - name: 還原套件並檢查弱點
+        run: dotnet restore SCADA.slnx -p:NuGetAuditMode=all "-warnaserror:NU1903;NU1904"
+      - name: 建置
+        run: dotnet build SCADA.slnx -c Release --no-restore
+      - name: 單元測試
+        run: dotnet test SCADA.slnx -c Release --no-build --logger trx --results-directory TestResults
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results
+          path: TestResults
+
+  ui-test:
+    # 會開啟真實視窗，較慢也較易受執行環境影響，因此只在手動觸發時執行。
+    if: github.event_name == 'workflow_dispatch'
+    needs: build-test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell # 腳本使用 Windows PowerShell 5.1 的 UI Automation
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet build SCADA.slnx
+      - run: .\tests\Test-Buttons.ps1
+      - run: .\tests\Test-Operator.ps1
+      - run: .\tests\Test-Scenarios.ps1
+      - run: .\tests\Test-M3.ps1
