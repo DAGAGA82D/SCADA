@@ -140,8 +140,64 @@ public sealed class OperationsTests : IDisposable
         Assert.Equal(account, Account("Operator"));
         Assert.Contains(sessions.Recent(), a => a.Role == "Engineer" && a.Action.Contains("重設密碼") && a.Action.Contains("Operator"));
         Assert.DoesNotContain(sessions.Recent(), a => a.ToString().Contains(password));
-        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/accounts/Engineer/reset", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/accounts/Engineer/reset", null)).StatusCode);
+        Assert.Equal("Engineer", sessions.Role(engineer));
+
+        Task<HttpResponseMessage> Step(string step, string value) =>
+            client.PostAsJsonAsync("/api/password/" + step, new { Password = value });
+        var original = Account("Engineer");
+        SignIn(Account("Supervisor"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Step("prepare", original.Password)).StatusCode);
+        var other = SignIn(original);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step("prepare", "wrong")).StatusCode);
+        using var prepared = await Step("prepare", original.Password);
+        Assert.True(prepared.Headers.CacheControl!.NoStore);
+        var next = Assert.IsType<string>(await prepared.Content.ReadFromJsonAsync<string>());
+        Assert.Equal(32, next.Length);
+        Assert.NotNull(sessions.Login(original));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step("confirm", original.Password)).StatusCode);
+        Assert.NotNull(sessions.Login(original));
+        var results = await Task.WhenAll(Step("confirm", next), Step("confirm", next));
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.NoContent);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Unauthorized);
         Assert.Null(sessions.Role(engineer));
+        Assert.Null(sessions.Role(other));
+        Assert.Null(sessions.Login(original));
+        Assert.NotNull(sessions.Login(original with { Password = next }));
+        Assert.Equal(original, Account("Engineer"));
+        Assert.DoesNotContain(sessions.Recent(), a => a.ToString().Contains(next) || a.ToString().Contains(original.Password));
+        Assert.Contains(sessions.Recent(), a => a.Action.Contains("confirm") && a.Result.Contains("成功"));
+    }
+
+    [Fact]
+    public void PendingPasswordRequiresOriginalSessionAndExpiresOrCancelsWithoutChangingLogin()
+    {
+        var clock = new TestClock();
+        var sessions = new Sessions(folder, clock);
+        var original = Account("Engineer");
+        DefaultHttpContext SignIn()
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Headers.Authorization = "Bearer " + Assert.IsType<LoginResult>(sessions.Login(original)).Token;
+            return context;
+        }
+        var owner = SignIn();
+        var other = SignIn();
+        string Prepare() => Assert.IsType<string>(sessions.ChangePassword(owner, "prepare", original.Password).Password);
+        var next = Prepare();
+        Assert.Equal(409, sessions.ChangePassword(other, "confirm", next).Status);
+        Assert.Equal(204, sessions.ChangePassword(owner, "cancel", null).Status);
+        Assert.Equal(409, sessions.ChangePassword(owner, "confirm", next).Status);
+        next = Prepare();
+        clock.Now = clock.Now.AddMinutes(5);
+        Assert.Equal(409, sessions.ChangePassword(owner, "confirm", next).Status);
+        next = Prepare();
+        var latest = Prepare();
+        Assert.Equal(400, sessions.ChangePassword(owner, "confirm", next).Status);
+        sessions = new Sessions(folder, clock);
+        Assert.Equal(409, sessions.ChangePassword(SignIn(), "confirm", latest).Status);
+        Assert.Null(sessions.Login(original with { Password = latest }));
+        Assert.NotNull(sessions.Login(original));
     }
 
     // 停泵的指令值就是 0，因此漏填數值不能被當成 0 送出。

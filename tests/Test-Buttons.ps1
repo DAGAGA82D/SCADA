@@ -140,8 +140,8 @@ function Set-Field($parent, $id, $text) {
 function Select-Element($element) {
     $element.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
 }
-function Select-ComboItem($id, $itemName) {
-    $combo = Wait-Until { $c = Find-One $main $byId $id; if ($c -and $c.Current.IsEnabled) { $c } }
+function Select-ComboItem($id, $itemName, $parent = $main) {
+    $combo = Wait-Until { $c = Find-One $parent $byId $id; if ($c -and $c.Current.IsEnabled) { $c } }
     $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $expand.Expand()
     Select-Element (Wait-Until { Find-One $combo $byName $itemName })
@@ -445,6 +445,22 @@ try {
         Invoke-Native 6
         $null = Wait-Until { (Invoke-RestMethod "$base/latest").limits.'LT-101.L' -eq -120 }
         Close-Dialog $d
+    }
+    Test-Key '工程師 取消變更自己的密碼' {
+        Invoke-Key $main $byId 'AccountsButton'
+        $d = Get-Dialog '帳號管理　/　工程師'
+        Select-ComboItem 'TargetAccount' 'Engineer' $d
+        Set-Field $d 'ChangePassword' $secrets['Engineer']
+        Invoke-Key $d $byName '產生新密碼'
+        $null = Wait-Until { (Find-One $d $byName '按住查看').Current.IsEnabled }
+        Set-Field $d 'ChangePassword' 'wrong'
+        Invoke-Key $d $byName '確認變更並登出'
+        $null = Wait-Until { Find-One $d $byName '新密碼不符，請重新輸入。' }
+        Invoke-Key $d $byName '取消'
+        $null = Wait-Until { Find-One $d $byName '已取消，原密碼仍有效。' }
+        Close-Dialog $d
+        Disconnect-Role
+        Connect-Role 'Engineer'
     }
     Test-Key '帳號管理 解除鎖定、重設密碼' {
         Invoke-Key $main $byId 'AccountsButton'
