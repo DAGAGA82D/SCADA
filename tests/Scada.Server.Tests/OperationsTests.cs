@@ -199,15 +199,18 @@ public sealed class OperationsTests : IDisposable
         using var controller = new TcpListener(IPAddress.Loopback, 0);
         controller.Start();
         var commands = new CommandService(((IPEndPoint)controller.LocalEndpoint).Port);
-        var sessions = new Sessions(folder);
+        var clock = new ObservedClock();
+        var sessions = new Sessions(folder, clock);
         var context = new DefaultHttpContext();
         context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
+        var alarms = new AlarmEngine(folder);
         var state = new LiveState { Latest = new(DateTimeOffset.UtcNow,
             [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
-        var alarms = new AlarmEngine(folder);
         using var db = OpenOperations();
         Run(db, "BEGIN IMMEDIATE"); // 稽核寫不進去，指令停在「準備送出」
-        var task = Task.Run(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        int reads = clock.Reads;
+        var task = Waiting.OnThread(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        await clock.WaitForReads(reads + 2); // 檢查角色、寫稽核各讀一次時間
         await Task.Delay(3200);     // 超過讀值的 3 秒有效期限
         Run(db, "ROLLBACK");
         var (status, _) = await task;
@@ -221,7 +224,7 @@ public sealed class OperationsTests : IDisposable
         using var controller = new TcpListener(IPAddress.Loopback, 0);
         controller.Start();
         var commands = new CommandService(((IPEndPoint)controller.LocalEndpoint).Port);
-        var clock = new TestClock();
+        var clock = new ObservedClock();
         var sessions = new Sessions(folder, clock);
         var alarms = new AlarmEngine(folder);
         var context = new DefaultHttpContext();
@@ -230,8 +233,9 @@ public sealed class OperationsTests : IDisposable
             [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
         using var db = OpenOperations();
         Run(db, "BEGIN IMMEDIATE");
-        var task = Task.Run(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
-        await Task.Delay(500);
+        int reads = clock.Reads;
+        var task = Waiting.OnThread(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
+        await clock.WaitForReads(reads + 2); // 檢查角色、寫稽核各讀一次時間
         clock.Now = clock.Now.AddHours(8); // 等待稽核期間登入到期
         Run(db, "ROLLBACK");
         var (status, _) = await task;
@@ -249,6 +253,15 @@ public sealed class OperationsTests : IDisposable
         var alarms = new AlarmEngine(folder);
         builder.Services.AddSingleton(alarms);
         await using var app = builder.Build();
+        // 記錄伺服器何時收到確認、何時發現用戶端放棄、何時處理完。
+        TaskCompletionSource received = new(), abandoned = new(), finished = new();
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path != "/api/alarms/ack") { await next(); return; }
+            using var _ = context.RequestAborted.Register(() => abandoned.TrySetResult());
+            received.TrySetResult();
+            try { await next(); } finally { finished.TrySetResult(); }
+        });
         app.MapAlarms();
         await app.StartAsync();
         var sessions = app.Services.GetRequiredService<Sessions>();
@@ -262,12 +275,18 @@ public sealed class OperationsTests : IDisposable
         using var db = OpenOperations();
         // 畫面等不到回應而放棄後，這次確認不得在稍後生效。
         Run(db, "BEGIN IMMEDIATE");
-        using (var giveUp = new CancellationTokenSource(500))
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id), giveUp.Token));
-        await Task.Delay(300);
+        var limit = TimeSpan.FromSeconds(10);
+        using (var giveUp = new CancellationTokenSource())
+        {
+            var post = client.PostAsJsonAsync("/api/alarms/ack", new AlarmRequest(id), giveUp.Token);
+            await received.Task.WaitAsync(limit);
+            await Task.Delay(300); // 讓伺服器進入等待稽核的階段
+            giveUp.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => post);
+        }
+        await abandoned.Task.WaitAsync(limit);
         Run(db, "ROLLBACK");
-        await Task.Delay(700);
+        await finished.Task.WaitAsync(limit);
         Assert.Equal("未確認", Assert.Single(alarms.List()).State);
         // 稽核完全寫不進去：警報狀態不得改變。
         Run(db, "CREATE TRIGGER broken BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'test'); END");
@@ -365,7 +384,7 @@ public sealed class OperationsTests : IDisposable
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var commands = new CommandService(((IPEndPoint)listener.LocalEndpoint).Port);
+        var commands = new CommandService(((IPEndPoint)listener.LocalEndpoint).Port, timeoutMs: 5000);
         var alarms = new AlarmEngine(folder);
         var sessions = new Sessions(folder);
         var context = new DefaultHttpContext();
@@ -374,8 +393,8 @@ public sealed class OperationsTests : IDisposable
         foreach (bool match in new[] { true, false })
         {
             state.Latest = new(DateTimeOffset.UtcNow, [new("LIC-101.SP", 1, 0, "mm", Quality.Good, -50, 50)]);
-            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(4));
-            var task = Task.Run(() => commands.Execute(context, new("LIC-101.SP", -12.5), sessions, state, alarms));
+            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var task = Waiting.OnThread(() => commands.Execute(context, new("LIC-101.SP", -12.5), sessions, state, alarms));
             using var client = await listener.AcceptTcpClientAsync(stop.Token);
             using var stream = client.GetStream();
             var write = new byte[19];

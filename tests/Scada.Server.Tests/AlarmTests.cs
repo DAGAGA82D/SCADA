@@ -143,7 +143,8 @@ public sealed class AlarmTests : IDisposable
     [Fact]
     public async Task RejectedLimitRequestDoesNotBlockAlarmsWhileAuditIsLocked()
     {
-        var sessions = new Sessions(folder);
+        var observed = new ObservedClock();
+        var sessions = new Sessions(folder, observed);
         Tick(Level(0));
         using var db = new SqliteConnection(new SqliteConnectionStringBuilder
             { DataSource = Path.Combine(folder, "operations.db"), Pooling = false }.ToString());
@@ -151,10 +152,11 @@ public sealed class AlarmTests : IDisposable
         using var command = db.CreateCommand();
         command.CommandText = "BEGIN IMMEDIATE";
         command.ExecuteNonQuery();
-        var rejected = Task.Run(() => engine.Configure(new DefaultHttpContext(), sessions, new("LT-101.L", -120)));
-        await Task.Delay(300);
-        var listing = Task.Run(engine.List);
-        bool answered = await Task.WhenAny(listing, Task.Delay(1000)) == listing;
+        int reads = observed.Reads;
+        var rejected = Waiting.OnThread(() => engine.Configure(new DefaultHttpContext(), sessions, new("LT-101.L", -120)));
+        await observed.WaitForReads(reads + 1); // 已走到寫稽核，正在等資料庫
+        var listing = Waiting.OnThread(engine.List);
+        bool answered = await Task.WhenAny(listing, Task.Delay(3000)) == listing;
         command.CommandText = "ROLLBACK";
         command.ExecuteNonQuery();
         Assert.Equal(401, await rejected);

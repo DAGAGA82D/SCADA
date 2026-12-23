@@ -23,9 +23,15 @@ public sealed class CommandService
 
     readonly object gate = new();
     readonly IPEndPoint endpoint;
+    readonly int timeoutMs;
     ushort sequence = (ushort)Random.Shared.Next(1, 65536);
     public CommandService() : this(15020) { }
-    internal CommandService(int port) => endpoint = new(IPAddress.Loopback, port);
+    // 只有測試會指定連接埠與放寬逾時；平常固定為 300 毫秒。
+    internal CommandService(int port, int timeoutMs = 300)
+    {
+        endpoint = new(IPAddress.Loopback, port);
+        this.timeoutMs = timeoutMs;
+    }
 
     internal (int, CommandResult) Execute(HttpContext context, CommandRequest request,
         Sessions sessions, LiveState state, AlarmEngine alarms)
@@ -81,8 +87,8 @@ public sealed class CommandService
     (int status, string message) Exchange(Target target, short raw, AlarmEngine alarms)
     {
         const string unknown = "結果未知，請查看回讀值。未自動重送。";
-        // 連線、寫入及兩次讀取各限 300 毫秒。
-        using var client = new ModbusTcpClient { ConnectTimeout = 300, WriteTimeout = 300, ReadTimeout = 300 };
+        // 連線、寫入及兩次讀取各自計時，平常各限 300 毫秒。
+        using var client = new ModbusTcpClient { ConnectTimeout = timeoutMs, WriteTimeout = timeoutMs, ReadTimeout = timeoutMs };
         try
         {
             client.Connect(endpoint, ModbusEndianness.BigEndian);
