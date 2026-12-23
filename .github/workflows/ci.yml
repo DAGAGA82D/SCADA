@@ -40,9 +40,12 @@ jobs:
   ui-test:
     # 會開啟真實視窗，較慢也較易受執行環境影響，因此只在手動觸發時執行。
     if: github.event_name == 'workflow_dispatch'
-    needs: build-test
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # 一支失敗時，其他三支仍跑完
+      matrix:
+        script: [Buttons, Operator, Scenarios, M3] # 各用一台機器，不會搶連接埠
     defaults:
       run:
         shell: powershell # 腳本使用 Windows PowerShell 5.1 的 UI Automation
@@ -54,7 +57,4 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build SCADA.slnx
-      - run: .\tests\Test-Buttons.ps1
-      - run: .\tests\Test-Operator.ps1
-      - run: .\tests\Test-Scenarios.ps1
-      - run: .\tests\Test-M3.ps1
+      - run: .\tests\Test-${{ matrix.script }}.ps1

@@ -30,6 +30,8 @@ public static class NativeDialog {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessage")] static extern IntPtr GetText(IntPtr h, uint m, IntPtr n, StringBuilder s);
+    public static string Text(IntPtr h) { var s = new StringBuilder(1024); GetText(h, 0x000D, (IntPtr)1024, s); return s.ToString(); } // WM_GETTEXT
     static string Class(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
     // 在指定程序的對話框（類別 #32770）中，依控制項編號與類別找子視窗。
     public static IntPtr Find(int process, int id, string type) {
@@ -91,8 +93,22 @@ function Invoke-Native($id) {
 }
 function Save-NativeFile($path) {
     $null = Get-NativeHandle 1 'Button'
-    $null = [NativeDialog]::SendMessage((Get-NativeHandle 1001 'Edit'), 0x000C, [IntPtr]::Zero, $path) # WM_SETTEXT
+    # 視窗剛開啟時會自己填入預設檔名，可能蓋掉我們填的路徑。等內容連續 0.5 秒都正確才按存檔。
+    $box = Get-NativeHandle 1001 'Edit'
+    $script:stable = 0
+    $null = Wait-Until {
+        if ([NativeDialog]::Text($box) -eq $path) { $script:stable++ }
+        else { $script:stable = 0; $null = [NativeDialog]::SendMessage($box, 0x000C, [IntPtr]::Zero, $path) } # WM_SETTEXT
+        Start-Sleep -Milliseconds 40
+        $script:stable -ge 5
+    }
     Invoke-Native 1
+    try { $null = Wait-Until { Test-Path -LiteralPath $path } }
+    catch {
+        $other = Get-ChildItem ([Environment]::GetFolderPath('MyDocuments')), ([Environment]::GetFolderPath('Desktop')) -File -ErrorAction SilentlyContinue |
+            Where-Object LastWriteTime -gt (Get-Date).AddSeconds(-30) | ForEach-Object FullName
+        throw "檔案沒有存到 $path。最近寫入的檔案：$($other -join '、')"
+    }
 }
 function Test-Present($id) { $null -ne (Find-One $main $byId $id) }
 function Test-Enabled($id) { $e = Find-One $main $byId $id; $e -and $e.Current.IsEnabled }

@@ -103,17 +103,18 @@ public class ProtocolTests
     [Fact]
     public async Task KeepsActiveConnection()
     {
-        using var server = new LocalServer(0, TimeSpan.FromSeconds(1));
+        // 五次共 6 秒，超過 5 秒上限。每次只間隔 1.2 秒，留餘裕給較慢的 CI 機器。
+        using var server = new LocalServer(0, TimeSpan.FromSeconds(5));
         using var stop = new CancellationTokenSource();
         var task = server.Run(stop.Token);
         try
         {
-            using var client = new ModbusTcpClient();
+            using var client = new ModbusTcpClient { ReadTimeout = 5000 };
             client.Connect(new IPEndPoint(IPAddress.Loopback, server.Port), ModbusEndianness.BigEndian);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
             {
                 Assert.Equal(36000, client.ReadInputRegisters<ushort>(2,0,1)[0]);
-                await Task.Delay(300);
+                await Task.Delay(1200);
             }
         }
         finally

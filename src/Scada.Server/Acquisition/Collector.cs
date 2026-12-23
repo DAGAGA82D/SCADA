@@ -10,11 +10,16 @@ namespace Scada.Server.Acquisition;
 public sealed class Collector
 {
     readonly IPEndPoint endpoint;
+    readonly int timeoutMs;
 
     public Collector() : this(15020) { }
 
-    // 整合測試用臨時連接埠，位址固定為本機。
-    internal Collector(int port) => endpoint = new IPEndPoint(IPAddress.Loopback, port);
+    // 整合測試用臨時連接埠，並可放寬逾時；平常固定為 300 毫秒。位址固定為本機。
+    internal Collector(int port, int timeoutMs = 300)
+    {
+        endpoint = new IPEndPoint(IPAddress.Loopback, port);
+        this.timeoutMs = timeoutMs;
+    }
 
     // 一站一條連線，單站超時不會污染其他站的資料。
     public Reading[] Counters { get; } = new Reading[3];
@@ -29,7 +34,7 @@ public sealed class Collector
     {
         var blocks = Blocks.Where(block => block.Station == station).ToArray();
         var readings = new List<Reading>();
-        using var client = new ModbusTcpClient { ConnectTimeout = 300, ReadTimeout = 300 };
+        using var client = new ModbusTcpClient { ConnectTimeout = timeoutMs, ReadTimeout = timeoutMs };
         try
         {
             client.Connect(endpoint, ModbusEndianness.BigEndian);
