@@ -11,6 +11,12 @@ public sealed class LiveState
     public volatile Snapshot? Latest;
     public volatile bool StorageAvailable;
 
-    public Snapshot? Fresh(DateTimeOffset now) =>
-        Latest is { } sample && now - sample.Timestamp < TimeSpan.FromSeconds(3) ? sample : null;
+    public Snapshot? Fresh(DateTimeOffset now)
+    {
+        // 系統時間若往回調，未來的採集時間不能用來證明讀值仍有效。
+        var sample = Latest;
+        if (sample == null) return null;
+        var age = now - sample.Timestamp;
+        return age >= TimeSpan.Zero && age < TimeSpan.FromSeconds(3) ? sample : null;
+    }
 }

@@ -58,3 +58,6 @@ jobs:
           global-json-file: global.json
       - run: dotnet build SCADA.slnx
       - run: .\tests\Test-${{ matrix.script }}.ps1
+      - name: 驗證原始碼與解壓展示包的啟動和關閉
+        if: matrix.script == 'M3'
+        run: .\tests\Test-Launchers.ps1

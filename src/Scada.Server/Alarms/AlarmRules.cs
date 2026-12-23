@@ -116,7 +116,13 @@ public sealed partial class AlarmEngine
             local.RemoveWhere(Matches);
             counters[station] = observed;
         }
-        else counters[station] = current;
+        else
+        {
+            counters[station] = current;
+            // 已包含在首次基準內的本機回覆不能再抵銷重啟後同編號的拒絕。
+            // 保留基準之後才發生的回覆，下一輪仍需比對。
+            local.RemoveWhere(x => x.station == station && x.counter <= current);
+        }
         pending[station] = current;
     }
 }

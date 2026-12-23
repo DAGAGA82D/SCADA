@@ -29,7 +29,7 @@ public partial class MainWindow : Window
         DataContext = model;
         Target.SelectedIndex = 0;
         Loaded += MonitorAlarms;
-        hub.On<Snapshot>("Snapshot", data => Dispatcher.InvokeAsync(() => { latest = data; model.Receive(data); UpdateControls(); }).Task);
+        hub.On<Snapshot>("Snapshot", data => Dispatcher.InvokeAsync(() => Receive(data)).Task);
         watchdog.Tick += (_, _) => { model.CheckAge(); UpdateControls(); };
         sessionTimer.Tick += async (_, _) => await CheckSession();
         Loaded += Connect;
@@ -41,6 +41,13 @@ public partial class MainWindow : Window
             api.Dispose();
             await hub.DisposeAsync();
         };
+    }
+
+    internal void Receive(Snapshot data)
+    {
+        latest = data;
+        model.Receive(data);
+        UpdateControls();
     }
 
     async void Connect(object sender, RoutedEventArgs args)

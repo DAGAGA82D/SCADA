@@ -40,6 +40,7 @@
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Foreground" Value="White"/>
    <Setter Property="ToolTip" Value="開啟站別即時點位"/>
+   <Setter Property="AutomationProperties.HelpText" Value="開啟站別即時點位"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">

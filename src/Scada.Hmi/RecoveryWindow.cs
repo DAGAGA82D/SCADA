@@ -9,7 +9,7 @@ namespace Scada.Hmi;
 internal sealed class RecoveryWindow : Window
 {
     // 有登入憑證時只換發復原碼。忘記密碼時，密碼與復原碼須一起更換。
-    sealed record Offer(string Id, string Code, string? Password);
+    internal sealed record Offer(string Id, string Code, string? Password);
     readonly string? token;
     readonly StackPanel start = new();
     readonly StackPanel check = new() { Visibility = Visibility.Collapsed, IsEnabled = false };
@@ -90,6 +90,7 @@ internal sealed class RecoveryWindow : Window
         reveal.MouseLeave += (_, _) => Hide();
         Deactivated += (_, _) => Hide();
         check.IsVisibleChanged += (_, _) => Hide();
+        Closed += (_, _) => Hide();
         DockPanel.SetDock(reveal, Dock.Right);
         row.Children.Add(reveal);
         row.Children.Add(text);
@@ -106,6 +107,14 @@ internal sealed class RecoveryWindow : Window
         password.Clear();
         offer = null;
         check.Visibility = Visibility.Collapsed;
+    }
+
+    internal void ShowOffer(Offer next)
+    {
+        offer = next;
+        start.Visibility = Visibility.Collapsed;
+        check.Visibility = Visibility.Visible;
+        feedback.Text = "請按住查看，分開保存並在 5 分鐘內重新輸入。確認前關閉視窗，原有資料不變。";
     }
 
     async Task Submit(bool confirming)
@@ -151,10 +160,7 @@ internal sealed class RecoveryWindow : Window
                 feedback.Text = token == null ? "帳號已復原，請使用新密碼登入。" : "復原碼已生效。";
                 return;
             }
-            offer = await response.Content.ReadFromJsonAsync<Offer>() ?? throw new InvalidOperationException();
-            start.Visibility = Visibility.Collapsed;
-            check.Visibility = Visibility.Visible;
-            feedback.Text = "請按住查看，分開保存並在 5 分鐘內重新輸入。確認前關閉視窗，原有資料不變。";
+            ShowOffer(await response.Content.ReadFromJsonAsync<Offer>() ?? throw new InvalidOperationException());
         }
         catch (Exception)
         {

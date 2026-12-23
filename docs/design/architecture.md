@@ -45,7 +45,7 @@ flowchart TB
 | SCADA 伺服器 | ASP.NET Core、SignalR | 提供 API 與即時推送 |
 | 中控畫面 | WPF 資料繫結及視窗事件 | 總覽共用同一份機組資料，查詢視窗各自管理狀態 |
 | 趨勢圖 | WPF 原生繪圖 | 初期規劃的 ScottPlot 尚未引入 |
-| 資料庫 | SQLite，之後可換 SQL Server | 免安裝，單機展示已足夠 |
+| 資料庫 | SQLite，歷史資料庫採 WAL 預寫日誌模式 | 歷史查詢與採集寫入可同時進行。資料庫放本機，備份前先正常停止伺服器，勿單獨複製使用中的 history.db |
 | 測試 | xUnit | 故障情境可自動重複執行 |
 
 ## 資料規則

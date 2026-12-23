@@ -40,6 +40,24 @@ public sealed class DiTests : IDisposable
     }
 
     [Fact]
+    public void InputAtWrongStationBreaksContinuityAndSameInstantQueryIncludesBothEdges()
+    {
+        var journal = new DiJournal(folder);
+        var settings = new[] { new DiSetting(3, "XS-301", "合閘", true) };
+        var start = DateTimeOffset.UtcNow;
+        DiEvent[] Read(int second, int station, int value) =>
+            journal.Detect(new Snapshot(start.AddSeconds(second),
+                [new("XS-301", station, value, "", Quality.Good, 0, 1)]), settings);
+        Assert.Empty(Read(0, 3, 1));
+        Assert.Empty(Read(1, 1, 0));
+        Assert.Empty(Read(2, 3, 0));
+        journal.Append(Read(3, 3, 1));
+        var instant = start.AddSeconds(3);
+        Assert.True(Assert.Single(journal.Query(instant, instant, 3, true)).Active);
+        Assert.Empty(journal.Query(start, instant.AddTicks(-1), 3, true));
+    }
+
+    [Fact]
     public async Task StationSettingsAndEventsAreAuditedFilteredAndPersistent()
     {
         var builder = WebApplication.CreateBuilder();

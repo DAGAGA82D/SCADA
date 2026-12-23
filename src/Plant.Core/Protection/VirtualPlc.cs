@@ -17,7 +17,9 @@ public sealed class VirtualPlc
     public double ValidSteamMPa { get; private set; } = 10;
     bool stopA, runB;
     public bool PumpA => !PumpAFailed && !stopA;
-    public bool PumpB { get; private set; }
+    // 兩次掃描之間也可能收到故障與停泵指令，連鎖必須看到最新故障狀態。
+    const int BackupDelayTicks = 2 * SimulationClock.StepsPerSecond;
+    public bool PumpB => !PumpBFailed && (runB || pumpTicks >= BackupDelayTicks);
     public int SwitchPump(bool isA, short value)
     {
         if (value is not (0 or 1)) return 1;
@@ -25,7 +27,7 @@ public sealed class VirtualPlc
         if (Tripped || (start && (isA ? PumpAFailed : PumpBFailed))) return 2;
         if (!start && !(isA ? PumpB : PumpA)) return 2;
         if (isA) stopA = !start;
-        else PumpB = runB = start;
+        else runB = start;
         return 0;
     }
     public bool BackupOil => OilMPa < 0.08;
@@ -53,12 +55,16 @@ public sealed class VirtualPlc
     public void Scan(double level, double furnacePa, double rpm, double? sensorB = null, double? sensorC = null)
     {
         // 備用泵只看泵的狀態，放在量測檢查之前，量測失效時仍會照常啟動。
-        pumpTicks = PumpAFailed ? pumpTicks + 1 : 0;
-        PumpB = (runB || pumpTicks >= 2 * SimulationClock.StepsPerSecond) && !PumpBFailed;
+        pumpTicks = PumpAFailed ? Math.Min(pumpTicks + 1, BackupDelayTicks) : 0;
         if (stopA && PumpBFailed && !PumpAFailed) stopA = false;
 
         if (!FreezeA) SensorA = level;
-        double[] valid = new[] { SensorA, sensorB ?? level, sensorC ?? level }.Where(double.IsFinite).ToArray();
+        double[] valid = new[] { SensorA, sensorB ?? level, sensorC ?? level }.Where(double.IsFinite).Order().ToArray();
+        // 偏差警報獨立計時。即使這次掃描因量測失效跳機，仍須持續報告傳送器故障。
+        bool mismatch = valid.Length < 3 || valid[1] - valid[0] > 50 || valid[2] - valid[1] > 50;
+        const int alarmTicks = 5 * SimulationClock.StepsPerSecond;
+        deviationTicks = mismatch ? Math.Min(deviationTicks + 1, alarmTicks) : 0;
+        Deviation = deviationTicks >= alarmTicks;
         // 水位要有兩支以上可用；其他保護量測只有一支，壞了就無法判斷，一律跳機。
         if (valid.Length < 2 || !double.IsFinite(SteamMPa)
             || !double.IsFinite(furnacePa) || !double.IsFinite(rpm) || !double.IsFinite(GasKPa)
@@ -70,11 +76,7 @@ public sealed class VirtualPlc
         ValidSteamMPa = SteamMPa;
 
         // 控制用水位：三支取中值，只剩兩支取平均。
-        Median = valid.Length == 3 ? valid.Order().ElementAt(1) : valid.Average();
-        // 有一支失效也算偏差，讓操作員知道要找儀控人員。
-        bool mismatch = valid.Length < 3 || valid.Any(v => Math.Abs(v - Median) > 50);
-        deviationTicks = mismatch ? deviationTicks + 1 : 0;
-        Deviation = deviationTicks >= 5 * SimulationClock.StepsPerSecond;
+        Median = valid.Length == 3 ? valid[1] : valid[0] / 2 + valid[1] / 2;
 
         // 三支都正常時要兩支越界才跳機（三取二）；只剩兩支時一支越界就跳機，偏向安全。
         int needed = valid.Length == 3 ? 2 : 1;

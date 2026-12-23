@@ -103,9 +103,7 @@ public sealed class AccountsWindow : Window
                 }
                 if (step == "prepare")
                 {
-                    issued = await response.Content.ReadFromJsonAsync<string>();
-                    reveal.IsEnabled = true;
-                    HideSecret();
+                    SetIssued(await response.Content.ReadFromJsonAsync<string>());
                     SetStep(true);
                     feedback.Text = "請按住查看並保存新密碼，於 5 分鐘內再次輸入。確認前原密碼仍有效。";
                     return;
@@ -171,9 +169,7 @@ public sealed class AccountsWindow : Window
                     SessionRevoked = name == "Engineer";
                     if (reset)
                     {
-                        issued = await response.Content.ReadFromJsonAsync<string>();
-                        reveal.IsEnabled = true;
-                        HideSecret();
+                        SetIssued(await response.Content.ReadFromJsonAsync<string>());
                         feedback.Text = $"{name} 已重設並解鎖。請私下保存新密碼，關閉視窗或切換帳號後無法再次查看。初始密碼檔不會更新。";
                     }
                     else feedback.Text = $"{name} 已解除鎖定，原密碼仍有效。";
@@ -241,6 +237,13 @@ public sealed class AccountsWindow : Window
             { Timeout = TimeSpan.FromSeconds(5) };
         if (token != null) api.DefaultRequestHeaders.Authorization = new("Bearer", token);
         return api;
+    }
+
+    internal void SetIssued(string? value)
+    {
+        issued = value ?? throw new InvalidOperationException();
+        reveal.IsEnabled = true;
+        HideSecret();
     }
 
     void HideSecret() => secret.Text = issued == null ? "" : "••••••••••••••••";

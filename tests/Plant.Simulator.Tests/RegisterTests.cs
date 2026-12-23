@@ -46,6 +46,46 @@ public class RegisterTests
         return ReadWords(map, station, 101, 1)[0];
     }
 
+    [Fact]
+    public void BreakerContactOpensBeforePlcDetectsRejection()
+    {
+        var map = new Registers();
+        Assert.Equal(0, Send(map, 1, 97, 7));
+        Assert.Equal(0, ReadBits(map, 3, 1));
+        Assert.Equal(0, ReadWords(map, 1, 110, 1)[0]);
+        map.Advance();
+        Assert.Equal((short)Trip.Breaker, ReadWords(map, 1, 110, 1)[0]);
+        Assert.Equal(0, ReadBits(map, 3, 1));
+    }
+
+    [Fact]
+    public void VacuumAlarmMatchesFirstScanAtTwelveKPa()
+    {
+        var map = new Registers();
+        Assert.Equal(0, Send(map, 1, 97, 6));
+        for (int i = 0; i < 59; i++) map.Advance();
+        Assert.Equal(1190, ReadWords(map, 2, 1, 1)[0]);
+        Assert.Equal(0, ReadWords(map, 1, 112, 1)[0]);
+        map.Advance();
+        Assert.Equal(1200, ReadWords(map, 2, 1, 1)[0]);
+        Assert.Equal(1, ReadWords(map, 1, 112, 1)[0]);
+    }
+
+    [Theory]
+    [InlineData(1, 90)]
+    [InlineData(2, 90)]
+    [InlineData(3, 90)]
+    [InlineData(1, 99)]
+    public void TripAndResetRequireZeroParameter(int station, byte code)
+    {
+        var map = new Registers();
+        Assert.Equal(0, Send(map, 1, 98, 5));
+        Assert.Equal(1, Send(map, station, code, 1));
+        Assert.Equal(1, ReadWords(map, station, 102, 1)[0]);
+        Assert.Equal(0, ReadWords(map, 1, 110, 1)[0]);
+        Assert.Equal(5, ReadWords(map, 1, 113, 1)[0]);
+    }
+
     // 情境 6 讓冷凝器壓力每模擬秒上升 1 kPa，也就是每步 0.1 kPa，暫存器值（× 100）每步加 10。
     // 只呼叫一次 Advance，由壓力變化推算它實際走了幾步，不由測試自己重複呼叫。
     [Theory]

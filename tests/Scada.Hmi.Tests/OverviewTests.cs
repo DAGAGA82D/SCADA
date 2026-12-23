@@ -22,6 +22,14 @@ public sealed class OverviewTests
     static Contact Contact(Overview view, string tag) => view.Contacts.SelectMany(s => s.Inputs).Single(c => c.Tag == tag);
 
     [Fact]
+    public void FutureSampleDoesNotShowRunningAfterClockRollback()
+    {
+        var view = Show(DateTimeOffset.UtcNow.AddMinutes(1));
+        Assert.NotEqual("併網運轉", view.State);
+        Assert.False(Overview.IsFresh(DateTimeOffset.UtcNow.AddMinutes(1)));
+    }
+
+    [Fact]
     public void RunningPlantShowsNoWarning()
     {
         var view = Show(DateTimeOffset.UtcNow);
@@ -74,6 +82,22 @@ public sealed class OverviewTests
             ? r with { Value = null, Quality = Quality.Bad } : r).ToArray()));
         Assert.Null(Contact(view, "BFP-101A").Active);
         Assert.Equal("失效", view.Panels[0].Status);
+    }
+
+    [Fact]
+    public void MissingValueCannotLeaveStationOnline()
+    {
+        var view = Show(DateTimeOffset.UtcNow, Point("JT-301", 3, null));
+        Assert.Equal("失效", view.Panels[2].Status);
+        Assert.Equal("資料異常", view.State);
+    }
+
+    [Fact]
+    public void AlreadyExpiredSnapshotNeverAppearsLive()
+    {
+        var view = Show(DateTimeOffset.UtcNow.AddSeconds(-2.9));
+        Assert.All(view.Panels, panel => Assert.Equal("失效", panel.Status));
+        Assert.Equal("資料異常", view.State);
     }
 
     [Fact]

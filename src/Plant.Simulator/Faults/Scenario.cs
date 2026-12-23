@@ -12,7 +12,8 @@ public sealed class Scenario
     public void Tick()
     {
         var plc = Sim.Unit.Plc;
-        if (vacuumLoss) plc.CondenserKPa = Math.Min(26, plc.CondenserKPa + Dynamics.Dt);
+        // T06 每秒升高 1 kPa。每步對齊 PT-201 的 0.01 kPa 精度，避免 12 kPa 警報晚一次掃描。
+        if (vacuumLoss) plc.CondenserKPa = Math.Min(26, Math.Round(plc.CondenserKPa + Dynamics.Dt, 2));
         Sim.Tick();
         // T05：真實水位比卡住的讀值低 80 mm 才恢復給水。依水位差而不是固定秒數，
         // 低負載時水位下降較慢，也一定會超過 50 mm 的偏差警報門檻。
@@ -28,13 +29,16 @@ public sealed class Scenario
     {
         var u = Sim.Unit;
         var p = u.Plc;
-        if (code == 90 && value == 0)
+        if (station is < 1 or > 3) return 3;
+        if (code == 90)
         {
+            if (value != 0) return 1;
             p.Latch(station switch { 1 => Trip.ManualFuel, 2 => Trip.ManualTurbine, _ => Trip.ManualBreaker });
             return 0;
         }
-        if (station == 1 && code == 99 && value == 0)
+        if (station == 1 && code == 99)
         {
+            if (value != 0) return 1;
             Sim = new Simulation();
             offlineUntil = 0;
             feedHold = false;

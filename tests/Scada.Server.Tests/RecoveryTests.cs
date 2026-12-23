@@ -102,6 +102,38 @@ public sealed class RecoveryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NewEnrollmentSupersedesPendingRecoveryAndRequiresUnexpiredLogin()
+    {
+        var token = SignIn();
+        var code = await Enroll();
+        clock.Now = clock.Now.AddHours(8).AddMinutes(-1);
+        var recovery = await Begin("prepare", new { code });
+        var replacement = await Begin("enroll", new { Account().Password }, token);
+        await Post("confirm", recovery, HttpStatusCode.Conflict);
+        clock.Now = clock.Now.AddMinutes(1);
+        await Post("confirm", replacement, HttpStatusCode.Unauthorized, token);
+        await Begin("prepare", new { code });
+    }
+
+    [Fact]
+    public async Task RestartDropsPendingRecoveryAndSuccessfulRecoveryClearsLoginDelay()
+    {
+        var code = await Enroll();
+        var before = await Begin("prepare", new { code });
+        client.Dispose();
+        await app.DisposeAsync();
+        await InitializeAsync();
+        await Post("confirm", before, HttpStatusCode.Conflict);
+        var original = Account();
+        for (int i = 0; i < 5; i++)
+            Assert.Null(sessions.Login(original with { Password = "wrong" }));
+        Assert.Null(sessions.Login(original));
+        var next = await Begin("prepare", new { code });
+        await Post("confirm", next, HttpStatusCode.NoContent);
+        Assert.NotNull(sessions.Login(original with { Password = next.Password! }));
+    }
+
+    [Fact]
     public async Task RecoveryRequiresBothNewSecretsAndRotatesCodeWithPassword()
     {
         var token = SignIn();

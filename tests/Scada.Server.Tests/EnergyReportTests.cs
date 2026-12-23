@@ -19,6 +19,25 @@ public sealed class EnergyReportTests : IDisposable
         EnergyReports.Calculate(history, new DateOnly(2024, month, day), period, midnight.AddDays(5));
 
     [Fact]
+    public void ExactlySixtyThreeSecondsAcrossNewYearAreSplitButLongerGapIsExcluded()
+    {
+        var newYear = new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.FromHours(8));
+        void Add(DateTimeOffset time) => history.Save(new Snapshot(time,
+            [new Reading("JT-301", 3, 36, "MW", Quality.Good, -20, 130)]));
+        Add(newYear.AddSeconds(-42));
+        Add(newYear.AddSeconds(21));
+        Add(newYear.AddSeconds(84).AddTicks(1));
+        EnergyPeriod[] Year(int year) => EnergyReports.Calculate(history, new DateOnly(year, 1, 1),
+            "year", newYear.AddMinutes(2));
+        var december = Year(2024)[^1];
+        var january = Year(2025)[0];
+        Assert.Equal(42d, december.CoveredSeconds);
+        Assert.Equal(420d, december.KWh);
+        Assert.Equal(21d, january.CoveredSeconds);
+        Assert.Equal(210d, january.CumulativeKWh);
+    }
+
+    [Fact]
     public void StoredValueIsHeldAcrossTaiwanMidnightWithoutDoubleCounting()
     {
         Save(-30, 60);

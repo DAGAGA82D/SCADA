@@ -151,29 +151,36 @@ public class ReportsWindow : Window
         {
             var printer = new PrintDialog();
             if (printer.ShowDialog() != true) return;
-            var document = new FlowDocument { FontFamily = FontFamily, FontSize = 11, PagePadding = new Thickness(20),
-                PageWidth = printer.PrintableAreaWidth, PageHeight = printer.PrintableAreaHeight,
-                ColumnWidth = printer.PrintableAreaWidth };
-            document.Blocks.Add(new Paragraph(new Run(summary)) { FontSize = 15 });
-            var table = new Table();
-            var group = new TableRowGroup();
-            table.RowGroups.Add(group);
-            void AddLine(params string[] cells)
-            {
-                var line = new TableRow();
-                foreach (var value in cells)
-                    line.Cells.Add(new TableCell(new Paragraph(new Run(value)) { Margin = new Thickness(2) }));
-                group.Rows.Add(line);
-            }
-            AddLine(Headers);
-            foreach (var r in rows)
-                AddLine(r.Period, r.KWh?.ToString("N3") ?? "—", r.CumulativeKWh?.ToString("N3") ?? "—",
-                    r.CoveredSeconds.ToString("N2"), (r.CoveredSeconds/r.PeriodSeconds).ToString("P3"));
-            document.Blocks.Add(table);
-            document.Blocks.Add(new Paragraph(new Run(Note)));
+            var document = BuildPrintDocument(summary, rows, FontFamily, printer.PrintableAreaWidth, printer.PrintableAreaHeight);
             printer.PrintDocument(((IDocumentPaginatorSource)document).DocumentPaginator, summary);
         }
         catch (Exception ex) when (ex is System.Printing.PrintSystemException or InvalidOperationException or IOException)
         { status.Text = summary + "　無法列印，請檢查印表機"; }
+    }
+
+    internal static FlowDocument BuildPrintDocument(string summary, EnergyPeriod[] rows,
+        FontFamily font, double width, double height)
+    {
+        var document = new FlowDocument { FontFamily = font, FontSize = 11, PagePadding = new Thickness(20),
+            PageWidth = width, PageHeight = height,
+            ColumnWidth = width };
+        document.Blocks.Add(new Paragraph(new Run(summary)) { FontSize = 15 });
+        var table = new Table();
+        var group = new TableRowGroup();
+        table.RowGroups.Add(group);
+        void AddLine(params string[] cells)
+        {
+            var line = new TableRow();
+            foreach (var value in cells)
+                line.Cells.Add(new TableCell(new Paragraph(new Run(value)) { Margin = new Thickness(2) }));
+            group.Rows.Add(line);
+        }
+        AddLine(Headers);
+        foreach (var r in rows)
+            AddLine(r.Period, r.KWh?.ToString("N3") ?? "—", r.CumulativeKWh?.ToString("N3") ?? "—",
+                r.CoveredSeconds.ToString("N2"), (r.CoveredSeconds/r.PeriodSeconds).ToString("P3"));
+        document.Blocks.Add(table);
+        document.Blocks.Add(new Paragraph(new Run(Note)));
+        return document;
     }
 }

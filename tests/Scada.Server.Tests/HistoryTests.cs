@@ -49,6 +49,52 @@ public sealed class HistoryTests : IDisposable
     }
 
     [Fact]
+    public void FailureOnSecondPointRollsBackWholeSnapshot()
+    {
+        var history = Open();
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={Path.Combine(folder, "samples.db")};Pooling=False");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER broken BEFORE INSERT ON history WHEN NEW.tag='B'
+            BEGIN SELECT RAISE(ABORT,'test'); END;
+            """;
+        command.ExecuteNonQuery();
+        var sample = new Snapshot(start, [
+            new("A", 1, 1, "", Quality.Good, 0, 1),
+            new("B", 1, 0, "", Quality.Good, 0, 1)
+        ]);
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => history.Save(sample));
+        Assert.Empty(history.Query("A", start, 10));
+        command.CommandText = "DROP TRIGGER broken";
+        command.ExecuteNonQuery();
+        history.Save(sample);
+        Assert.Single(history.Query("A", start, 10));
+        Assert.Single(history.Query("B", start, 10));
+    }
+
+    [Fact]
+    public void ActiveReadKeepsItsSnapshotWithoutBlockingNextCommit()
+    {
+        var history = Open();
+        history.Save(Sample(0, 90));
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={Path.Combine(folder, "samples.db")};Pooling=False");
+        db.Open();
+        using var read = db.BeginTransaction(deferred: true);
+        using var count = db.CreateCommand();
+        count.Transaction = read;
+        count.CommandText = "SELECT COUNT(*) FROM history";
+        Assert.Equal(1L, count.ExecuteScalar());
+
+        // 保持舊查詢開啟，下一批仍要能提交。新查詢才看得到第二筆。
+        history.Save(Sample(1, 92));
+        Assert.Equal(1L, count.ExecuteScalar());
+        Assert.Equal(2, history.Query("JT-301", start, 10).Length);
+    }
+
+    [Fact]
     public async Task ReadersCanQueryDuringWrites()
     {
         var db = Open();
@@ -59,12 +105,15 @@ public sealed class HistoryTests : IDisposable
                     [new Reading("A", 1, i, "mm", Quality.Good, 0, 100),
                      new Reading("B", 1, -i, "mm", Quality.Good, -100, 0)]));
         });
-        for (int i = 0; i < 20; i++)
+        try
         {
-            var points = db.Query("A", start, 20);
-            Assert.Equal(Enumerable.Range(0, points.Length).Select(n => (double?)n), points.Select(p => p.Value));
+            for (int i = 0; i < 20; i++)
+            {
+                var points = db.Query("A", start, 20);
+                Assert.Equal(Enumerable.Range(0, points.Length).Select(n => (double?)n), points.Select(p => p.Value));
+            }
         }
-        await writer;
+        finally { await writer; }
         Assert.Equal(20, db.Query("A", start, 20).Length);
         Assert.Equal(-19, db.Query("B", start, 1)[0].Value);
     }

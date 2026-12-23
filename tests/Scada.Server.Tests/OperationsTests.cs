@@ -303,7 +303,14 @@ public sealed class OperationsTests : IDisposable
     }
 
     [Fact]
-    public async Task CommandIsNotSentWhenLoginExpiresAndAuditKeepsOperator()
+    public Task CommandIsNotSentWhenLoginExpiresAndAuditKeepsOperator() =>
+        CheckCommandDuringAudit(cancel: false);
+
+    [Fact]
+    public Task CommandIsNotSentWhenRequestIsCancelledDuringAudit() =>
+        CheckCommandDuringAudit(cancel: true);
+
+    async Task CheckCommandDuringAudit(bool cancel)
     {
         using var controller = new TcpListener(IPAddress.Loopback, 0);
         controller.Start();
@@ -312,6 +319,8 @@ public sealed class OperationsTests : IDisposable
         var sessions = new Sessions(folder, clock);
         var alarms = new AlarmEngine(folder);
         var context = new DefaultHttpContext();
+        using var cancellation = new CancellationTokenSource();
+        context.RequestAborted = cancellation.Token;
         context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Operator"))!.Token;
         var state = new LiveState { Latest = new(DateTimeOffset.UtcNow,
             [new("JIC-301.SP", 3, 100, "MW", Quality.Good, 30, 100)]) };
@@ -320,12 +329,29 @@ public sealed class OperationsTests : IDisposable
         int reads = clock.Reads;
         var task = Waiting.OnThread(() => commands.Execute(context, new("JIC-301.SP", 90), sessions, state, alarms));
         await clock.WaitForReads(reads + 2); // 檢查角色、寫稽核各讀一次時間
-        clock.Now = clock.Now.AddHours(8); // 等待稽核期間登入到期
+        if (cancel) cancellation.Cancel();
+        else clock.Now = clock.Now.AddHours(8); // 等待稽核期間登入到期
         Run(db, "ROLLBACK");
         var (status, _) = await task;
-        Assert.Equal(401, status);
+        Assert.Equal(cancel ? 409 : 401, status);
         Assert.False(controller.Pending());
-        Assert.Contains(sessions.Recent(), r => r.Role == "Operator" && r.Result == "401 登入已失效，未送出");
+        string result = cancel ? "409 要求已取消，未送出" : "401 登入已失效，未送出";
+        Assert.Contains(sessions.Recent(), r => r.Role == "Operator" && r.Result == result);
+    }
+
+    [Fact]
+    public void LogoutRevokesSessionEvenWhenAuditFails()
+    {
+        var sessions = new Sessions(folder);
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Authorization = "Bearer " + sessions.Login(Account("Engineer"))!.Token;
+        Assert.Equal("Engineer", sessions.Role(context));
+        using var db = OpenOperations();
+        Run(db, "CREATE TRIGGER broken BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'test'); END");
+        Assert.Throws<SqliteException>(() => sessions.Logout(context));
+        Run(db, "DROP TRIGGER broken");
+        Assert.Null(sessions.Role(context));
+        Assert.Equal(401, sessions.Manage(context, "Operator", reset: true).Status);
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Net.Http.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -49,9 +50,9 @@ public class TrendsWindow : Window
         Content=root;
         points.SelectionChanged+=SelectionChanged;
         minutes.SelectionChanged+=SelectionChanged;
-        query.Click+=async (_,_)=>await LoadData();
-        Loaded+=async (_,_)=>await LoadData();
-        Closed+=(_,_)=>stop.Cancel();
+        query.Click+=async (_,_)=>await LoadData(DetailsWindow.Api);
+        Loaded+=async (_,_)=>await LoadData(DetailsWindow.Api);
+        Closed+=(_,_)=> { stop.Cancel(); stop.Dispose(); };
         export.Click+=async (_,_)=>{
             var dialog=new SaveFileDialog {FileName="history.csv",Filter="CSV|*.csv"};
             if(dialog.ShowDialog(this)!=true)return;
@@ -90,12 +91,14 @@ public class TrendsWindow : Window
     {
         if (!query.IsEnabled) return;
         charts.Children.Clear();
+        series.Clear();
         export.IsEnabled=false;
         status.Text="選項已變更，請按查詢更新趨勢";
     }
 
-    async Task LoadData()
+    internal async Task LoadData(HttpClient api)
     {
+        var token=stop.Token;
         points.IsEnabled=minutes.IsEnabled=export.IsEnabled=query.IsEnabled=false;
         charts.Children.Clear();
         series=new();
@@ -103,7 +106,7 @@ public class TrendsWindow : Window
         {
             if(tags.Length==0)
             {
-                var data=await DetailsWindow.Api.GetFromJsonAsync<Snapshot>("latest",stop.Token);
+                var data=await api.GetFromJsonAsync<Snapshot>("latest",token);
                 if (data == null) { status.Text="找不到點位資料，請稍後重試"; return; }
                 tags=data.Readings;
                 foreach(var (r,i) in tags.Select((r,i)=>(r,i)))
@@ -117,17 +120,19 @@ public class TrendsWindow : Window
             var selected=points.SelectedItems.Cast<ListBoxItem>().Select(i=>(Reading)i.Tag).ToArray();
             if(selected.Length is <1 or >4){status.Text="請選取 1 至 4 個點位";return;}
             int duration=(int)minutes.SelectedItem;
-            var end=DateTimeOffset.UtcNow;
+            var start=DateTimeOffset.UtcNow.AddMinutes(-duration);
             status.Text="查詢中…";
+            // 全部讀完才交給圖表與匯出，避免某一點失敗時留下部分查詢結果。
+            var result = new List<(Reading tag, HistoryPoint[] values)>();
             foreach(var tag in selected)
             {
-                var values=await DetailsWindow.Api.GetFromJsonAsync<HistoryPoint[]>(
-                    $"history/{tag.Tag}?minutes={duration}&limit=10000",stop.Token) ?? [];
-                series.Add((tag,values));
+                var values=await api.GetFromJsonAsync<HistoryPoint[]>(
+                    $"history/{tag.Tag}?minutes={duration}&limit=10000",token) ?? [];
+                result.Add((tag,values));
             }
-            end = DateTimeOffset.UtcNow;
-            var start = series.SelectMany(s=>s.values).Select(p=>p.Timestamp).DefaultIfEmpty(end.AddMinutes(-duration)).Min();
-            if (end-start < TimeSpan.FromSeconds(1)) start=end.AddMinutes(-duration);
+            token.ThrowIfCancellationRequested();
+            series=result;
+            var end=DateTimeOffset.UtcNow;
             foreach(var (tag,values) in series) Plot(tag,values,start,end);
             int count=series.Sum(s=>s.values.Length);
             export.IsEnabled=count>0;

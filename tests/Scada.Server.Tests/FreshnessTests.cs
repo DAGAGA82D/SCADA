@@ -13,6 +13,8 @@ public class FreshnessTests
         Assert.Null(state.Fresh(now));
         var sample = new Snapshot(now, []);
         state.Latest = sample;
+        Assert.Null(state.Fresh(now.AddTicks(-1)));
+        Assert.Same(sample, state.Fresh(now));
         Assert.Same(sample, state.Fresh(now.AddMilliseconds(2999)));
         Assert.Null(state.Fresh(now.AddSeconds(3)));
     }
