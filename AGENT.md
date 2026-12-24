@@ -60,3 +60,11 @@
 - 階段或步驟完成時，更新「目前狀態」、[路線圖](docs/plan/roadmap.md)與該階段計畫的勾選框。
 - 進入新階段時才寫它的計畫檔，並把上表「目前階段」改指向它。階段結束後把仍有用的內容併入設計文件或審查紀錄，再刪除計畫檔。
 - `docs/` 是唯一依據；claude.ai 上的產品設計手冊與安裝手冊是 2026-12-24 同步的副本。
+
+## Agent skills
+
+使用 [mattpocock/skills](https://github.com/mattpocock/skills) 外掛；與上面的規則衝突時，以本檔為準。
+
+- **Issue tracker**：規格與工作單放在公開的 GitHub Issues（`DAGAGA82D/SCADA`），見 [issue-tracker](docs/agents/issue-tracker.md)。
+- **Triage labels**：使用五個預設標籤，見 [triage-labels](docs/agents/triage-labels.md)。
+- **Domain docs**：single-context，見 [domain](docs/agents/domain.md)。
