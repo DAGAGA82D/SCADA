@@ -17,7 +17,7 @@ public sealed class TrendsTests
         new(start.AddSeconds(seconds), value, quality);
     static HistoryPoint[] Wave(int count) =>
         Enumerable.Range(0, count).Select(i => At(i, 100 * Math.Sin(i / 300.0) + i % 7)).ToArray();
-    static Canvas Graph(TrendsWindow window) => (Canvas)((Viewbox)window.charts.Children[1]).Child;
+    static Canvas Graph(TrendsWindow window) => (Canvas)((Viewbox)((StackPanel)window.charts.Children[0]).Children[1]).Child;
 
     sealed class HistoryServer : HttpMessageHandler
     {
@@ -66,6 +66,61 @@ public sealed class TrendsTests
         // 最近 30 分鐘只有兩分鐘前的資料，左側缺資料的時段應留白。
         var dot = Assert.Single(Graph(window).Children.OfType<Ellipse>());
         Assert.InRange(Canvas.GetLeft(dot), 690, 720);
+        window.Close();
+    });
+
+    // 固定回傳 13 個點位，每個點位各一筆歷史資料。
+    sealed class ManyTagsServer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = request.RequestUri!.AbsolutePath.EndsWith("/latest")
+                    ? JsonContent.Create(new Snapshot(DateTimeOffset.UtcNow,
+                        [.. Enumerable.Range(0, 13).Select(i => level with { Tag = $"T-{i}" })]))
+                    : JsonContent.Create(new HistoryPoint[] { new(DateTimeOffset.UtcNow, 5, Quality.Good) })
+            });
+    }
+
+    [Theory]
+    [InlineData(3, 3, 1)]
+    [InlineData(5, 5, 2)]
+    [InlineData(12, 12, 2)]
+    [InlineData(13, 0, 1)] // 超過上限時不查詢
+    public void UpToTwelveTagsCanBePlotted(int selected, int plotted, int columns) => Sta.Run(async () =>
+    {
+        using var api = new HttpClient(new ManyTagsServer()) { BaseAddress = new Uri("http://127.0.0.1/api/") };
+        var window = new TrendsWindow("T-0");
+        await window.LoadData(api);
+        foreach (var item in window.points.Items.Cast<ListBoxItem>().Take(selected)) item.IsSelected = true;
+        await window.LoadData(api);
+        Assert.Equal(plotted, window.charts.Children.Count);
+        Assert.Equal(plotted, window.series.Count);
+        Assert.Equal(columns, window.charts.Columns);
+        Assert.Equal(plotted > 0, window.export.IsEnabled);
+        if (plotted == 0) Assert.Equal("已選 13 個，請選取 1 至 12 個點位", window.status.Text);
+        window.Close();
+    });
+
+    [Fact]
+    public void SelectedTagIsClearlyHighlighted() => Sta.Run(async () =>
+    {
+        using var api = new HttpClient(new ManyTagsServer()) { BaseAddress = new Uri("http://127.0.0.1/api/") };
+        var window = new TrendsWindow("T-0");
+        await window.LoadData(api);
+        var content = (FrameworkElement)window.Content;
+        content.Measure(new Size(1100, 695));
+        content.Arrange(new Rect(0, 0, 1100, 695));
+        content.UpdateLayout();
+        var on = (ListBoxItem)window.points.Items[0];
+        var off = (ListBoxItem)window.points.Items[1];
+        static Color Back(ListBoxItem item) => ((SolidColorBrush)((Border)item.Template.FindName("back", item)).Background).Color;
+        static Visibility Check(ListBoxItem item) => ((TextBlock)item.Template.FindName("check", item)).Visibility;
+        Assert.Equal(Color.FromRgb(0x1F, 0x4E, 0x79), Back(on));
+        Assert.Equal(Colors.White, ((SolidColorBrush)on.Foreground).Color);
+        Assert.Equal(Visibility.Visible, Check(on));
+        Assert.Equal(Colors.Transparent, Back(off));
+        Assert.Equal(Visibility.Hidden, Check(off));
         window.Close();
     });
 

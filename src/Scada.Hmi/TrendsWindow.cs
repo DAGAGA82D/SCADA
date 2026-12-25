@@ -3,6 +3,8 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Path = System.Windows.Shapes.Path;
@@ -13,10 +15,43 @@ namespace Scada.Hmi;
 
 public class TrendsWindow : Window
 {
-    readonly ListBox points = new() { Width=232, SelectionMode=SelectionMode.Multiple };
+    // 一次最多查詢幾個點位。每點可達一萬筆，設上限以免查詢過久。
+    internal const int MaxTags=12;
+
+    // WPF 預設的選取色很淡，且寫死在樣板裡，只設 Background 改不掉，所以換掉整個樣板（控制項的外觀定義）。
+    // 觸發條件後者優先：IsSelected 放最後，滑鼠移到已選取的項目上仍是深藍底。
+    readonly Style pointStyle = (Style)XamlReader.Parse("""
+        <Style TargetType="ListBoxItem" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="back" Background="Transparent" Padding="{TemplateBinding Padding}">
+                  <DockPanel>
+                    <TextBlock x:Name="check" DockPanel.Dock="Right" Text="✓" Visibility="Hidden"/>
+                    <ContentPresenter/>
+                  </DockPanel>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="back" Property="Background" Value="#A3D5F0"/>
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="back" Property="Background" Value="#1F4E79"/>
+                    <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+                    <Setter Property="Foreground" Value="White"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+        """);
+
+    internal readonly ListBox points = new() { Width=232, SelectionMode=SelectionMode.Multiple };
     readonly ComboBox minutes = new() { ItemsSource=new[]{5,15,30,60,240,1440}, SelectedIndex=2, Width=90 };
-    internal readonly StackPanel charts = new();
-    internal readonly TextBlock status = new() {Margin=new Thickness(10), Foreground=Brushes.White, Text="選取 1 至 4 個點位"};
+    internal readonly UniformGrid charts = new() {Columns=1, VerticalAlignment=VerticalAlignment.Top};
+    internal readonly TextBlock status = new() {Margin=new Thickness(10), Foreground=Brushes.White, Text=$"選取 1 至 {MaxTags} 個點位"};
     internal readonly Button query = new() {Content="查詢", Width=90, Background=Brushes.LightBlue};
     internal readonly Button export = new() {Content="匯出 CSV", Width=106, IsEnabled=false, Background=Brushes.LightPink};
     readonly CancellationTokenSource stop=new();
@@ -42,6 +77,7 @@ public class TrendsWindow : Window
         tools.Children.Add(status);
         DockPanel.SetDock(tools,Dock.Top);
         root.Children.Add(tools);
+        points.ItemContainerStyle=pointStyle;
         points.Margin=new Thickness(12,0,8,12);
         points.Background=new SolidColorBrush(Color.FromRgb(205,239,255));
         root.Children.Add(points);
@@ -118,7 +154,7 @@ public class TrendsWindow : Window
                 if (points.SelectedItem!=null) points.ScrollIntoView(points.SelectedItem);
             }
             var selected=points.SelectedItems.Cast<ListBoxItem>().Select(i=>(Reading)i.Tag).ToArray();
-            if(selected.Length is <1 or >4){status.Text="請選取 1 至 4 個點位";return;}
+            if(selected.Length is <1 or >MaxTags){status.Text=$"已選 {selected.Length} 個，請選取 1 至 {MaxTags} 個點位";return;}
             int duration=(int)minutes.SelectedItem;
             var start=DateTimeOffset.UtcNow.AddMinutes(-duration);
             status.Text="查詢中…";
@@ -133,6 +169,7 @@ public class TrendsWindow : Window
             token.ThrowIfCancellationRequested();
             series=result;
             var end=DateTimeOffset.UtcNow;
+            charts.Columns=series.Count>3 ? 2 : 1; // 超過 3 張就排成兩欄，減少捲動
             foreach(var (tag,values) in series) Plot(tag,values,start,end);
             int count=series.Sum(s=>s.values.Length);
             export.IsEnabled=count>0;
@@ -152,10 +189,12 @@ public class TrendsWindow : Window
         var graph=new Canvas {Width=760,Height=98,Background=Brushes.WhiteSmoke};
         for(int i=0;i<=4;i++)
             graph.Children.Add(new Line {X1=0,X2=760,Y1=6+i*21.5,Y2=6+i*21.5,Stroke=Brushes.Gainsboro});
-        charts.Children.Add(new TextBlock {Margin=new Thickness(12,12,0,5),FontWeight=FontWeights.Bold,
-            Text=$"{tag.Tag}　{DetailsWindow.Label(Array.IndexOf(tags,tag))}　{low:0.###} ～ {high:0.###} {tag.Unit}　　 {data.Length} 筆"});
-        charts.Children.Add(new Viewbox {Child=graph,Stretch=Stretch.Uniform,MaxHeight=115});
-        charts.Children.Add(new TextBlock {Margin=new Thickness(12,2,0,6),Foreground=Brushes.SlateGray,
+        var chart=new StackPanel {Margin=new Thickness(0,0,8,0)}; // 標題、曲線、時間範圍合成一格
+        charts.Children.Add(chart);
+        chart.Children.Add(new TextBlock {Margin=new Thickness(12,12,0,5),FontWeight=FontWeights.Bold,TextWrapping=TextWrapping.Wrap,
+            Text=$"{tag.Tag}　{DetailsWindow.Label(Array.IndexOf(tags,tag))}　{low:0.###} ～ {high:0.###} {tag.Unit}　{data.Length} 筆"});
+        chart.Children.Add(new Viewbox {Child=graph,Stretch=Stretch.Uniform,MaxHeight=115});
+        chart.Children.Add(new TextBlock {Margin=new Thickness(12,2,0,6),Foreground=Brushes.SlateGray,
             Text=$"{start.ToOffset(TimeSpan.FromHours(8)):MM/dd HH:mm:ss}　→　{end.ToOffset(TimeSpan.FromHours(8)):MM/dd HH:mm:ss}"});
         var (line,dots)=BuildLine(data,start,end,low,high,binary);
         // 用斜角接合，尖峰才不會像預設的尖角那樣突出圖框。
