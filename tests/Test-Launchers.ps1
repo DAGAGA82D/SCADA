@@ -9,7 +9,7 @@ $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }
 $tempRoot = (Get-Item -LiteralPath $tempRoot).FullName.TrimEnd('\')
 $work = Join-Path $tempRoot ('scada-launch-' + [guid]::NewGuid())
 
-function Test-Launcher($directory, $source) {
+function Test-Launcher($directory, $source, $file = 'Start.ps1') {
     $env:HistoryDirectory = Join-Path $work ('history-' + [guid]::NewGuid())
     # 另一個執行空間等待視窗關閉，並保留腳本的警告與錯誤。
     $shell = [PowerShell]::Create()
@@ -18,7 +18,7 @@ function Test-Launcher($directory, $source) {
         if ($source) {
             $null = $shell.AddCommand("$directory\Start-M3.ps1").AddParameter('WithStation', $true)
         } else {
-            $null = $shell.AddCommand("$directory\Start.ps1")
+            $null = $shell.AddCommand("$directory\$file")
         }
         $task = $shell.BeginInvoke()
         $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -58,7 +58,7 @@ function Test-Launcher($directory, $source) {
             if (!$proc.WaitForExit(5000)) { throw "$($proc.ProcessName) 未結束" }
         }
         if ($processes['Scada.Server'].ExitCode -ne 0) { throw "伺服器非正常結束 $($processes['Scada.Server'].ExitCode)" }
-        Write-Output "PASS 啟動、讀值與正常關閉 $directory"
+        Write-Output "PASS 啟動、讀值與正常關閉 $directory $(if (!$source) { $file })"
     } finally {
         foreach ($proc in $processes.Values) {
             if (!$proc.HasExited) { Stop-Process -InputObject $proc; $proc.WaitForExit() }
@@ -77,6 +77,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$work\解壓 測試")
     Test-Launcher "$work\解壓 測試" $false
+    Test-Launcher "$work\解壓 測試" $false '啟動中控室.cmd'
 } finally {
     $env:HistoryDirectory = $oldHistory
     if ((Test-Path -LiteralPath $work) -and (Resolve-Path -LiteralPath $work).Path -eq $work -and

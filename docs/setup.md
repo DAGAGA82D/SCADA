@@ -82,7 +82,7 @@ dotnet run --project HelloWpf
 
 ## 展示版與測試資料
 
-Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本專案 GitHub 頁面的 Releases 下載，或執行 `Publish.ps1` 在 `output\release` 產生。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
+Windows x64 展示包 `SCADA-win-x64.zip` 隨附 .NET 執行環境，可從本專案 GitHub 頁面的 Releases 下載，或執行 `Publish.ps1` 在 `output\release` 產生。完整解壓到可寫入的本機資料夾，保留四個程式目錄，按[操作手冊](DEMO.md)點兩下「啟動中控室.cmd」，或執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。先關閉舊版，避免兩套示範同時使用本機連接埠 15020 和 15030。
 
 預設資料夾是 `%LOCALAPPDATA%\ScadaDemo`。更換程式目錄或重啟伺服器仍會沿用該資料夾。教官站重置機組會改變模擬狀態，既有帳號、稽核與歷史資料仍保留。
 
@@ -125,7 +125,7 @@ powershell -ExecutionPolicy Bypass -File tests\Test-Operator.ps1
 powershell -ExecutionPolicy Bypass -File tests\Test-Scenarios.ps1
 powershell -ExecutionPolicy Bypass -File tests\Test-Buttons.ps1   # 逐一測試功能鍵
 powershell -ExecutionPolicy Bypass -File tests\Test-Launchers.ps1
-powershell -ExecutionPolicy Bypass -File Publish.ps1 -Version 1.1.0  # 展示包輸出到 output\release
+powershell -ExecutionPolicy Bypass -File Publish.ps1 -Version 1.2.0  # 展示包輸出到 output\release
 powershell -ExecutionPolicy Bypass -File tests\Test-Package.ps1 output\release\SCADA-win-x64
 ```
 

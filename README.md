@@ -1,18 +1,18 @@
 ﻿# 100 MW 燃氣機組 · SCADA 中控室
 
-[操作手冊](docs/DEMO.md) ｜ [系統架構](docs/design/architecture.md) ｜ [v1.1.0 版本說明](docs/releases/v1.1.0.md) ｜ [取得 Windows x64 展示包](#執行-windows-展示包)
+[操作手冊](docs/DEMO.md) ｜ [系統架構](docs/design/architecture.md) ｜ [v1.2.0 版本說明](docs/releases/v1.2.0.md) ｜ [取得 Windows x64 展示包](#執行-windows-展示包)
 
 這套 C# 教學系統在本機模擬一部 100 MW 燃氣機組。WPF 中控室以設備流程圖顯示鍋爐、汽機和發電機，點選設備可查看各站的即時讀值。教官站可注入模擬故障，讓使用者追查警報與停機原因。系統不連接實廠設備。
 
 ## 版本與升級
 
-目前版本是 [v1.1.0](https://github.com/DAGAGA82D/SCADA/releases/tag/v1.1.0)，2026-12-24 發佈。v1.0.0 沒有工程師一次性復原碼。升級前先正常停止所有程式，備份資料目錄，再依[升級步驟](docs/DEMO.md#從-v100-升級)執行。
+目前版本是 [v1.2.0](https://github.com/DAGAGA82D/SCADA/releases/tag/v1.2.0)，2026-12-26 發佈。v1.0.0 沒有工程師一次性復原碼。升級前先正常停止所有程式，備份資料目錄，再依[升級步驟](docs/DEMO.md#從-v100-升級)執行。
 
 ## 執行 Windows 展示包
 
-1. 從本專案 GitHub 頁面的 Releases 下載同一版本的 `SCADA-win-x64.zip` 與 `SCADA-win-x64.zip.sha256`，依[版本說明](docs/releases/v1.1.0.md)核對檔案。也可用 .NET 10 SDK 在專案根目錄執行 `powershell -ExecutionPolicy Bypass -File .\Publish.ps1` 自行產生，成品在 `output\release`。
+1. 從本專案 GitHub 頁面的 Releases 下載同一版本的 `SCADA-win-x64.zip` 與 `SCADA-win-x64.zip.sha256`，依[版本說明](docs/releases/v1.2.0.md)核對檔案。也可用 .NET 10 SDK 在專案根目錄執行 `powershell -ExecutionPolicy Bypass -File .\Publish.ps1` 自行產生，成品在 `output\release`。
 2. 在 Windows x64 桌面將 ZIP 完整解壓至可寫入的資料夾，保留四個程式目錄。展示包內含 .NET 10 執行環境。
-3. 在含有 `Start.ps1` 的解壓目錄開啟 PowerShell，執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。請確認腳本來源可信並遵循本機執行政策。若仍無法使用腳本，請依[分開啟動說明](docs/DEMO.md#分開啟動)操作。
+3. 在解壓目錄點兩下「啟動中控室.cmd」。v1.1.0 以前的展示包沒有這個檔案，請在該處開啟 PowerShell，執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。請確認腳本來源可信並遵循本機執行政策。若仍無法使用腳本，請依[分開啟動說明](docs/DEMO.md#分開啟動)操作。
 4. 確認「併網運轉」及「資料有效站數 3 / 3」。按 Alt+Tab 切換教官站，關閉總覽即可結束示範。
 
 Git 會忽略 `output` 目錄，因此展示包和舊版示範影片都不在原始碼庫中，展示包也不含影片。也可以直接使用下方的原始碼啟動方式。
