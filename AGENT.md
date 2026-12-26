@@ -4,7 +4,7 @@
 
 ## 目前狀態
 
-- **階段**：M1 至 M6 已完成跨階段複審，[v1.1.0](docs/releases/v1.1.0.md) 已於 2026-12-24 發佈。使用方式見[操作手冊](docs/DEMO.md)。
+- **階段**：M1 至 M6 已完成跨階段複審，[v1.2.0](docs/releases/v1.2.0.md) 已於 2026-12-26 發佈。使用方式見[操作手冊](docs/DEMO.md)。
 - **審查**：2026-12-23 的發現與處理結果見[修正紀錄](docs/plan/review-log.md)。
 - **下一步**：依 [M6](docs/plan/M6.md) 完成乾淨環境驗收與示範影片，再補各階段的口頭解說與[正式簽核](docs/plan/roadmap.md#尚未簽核)。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
@@ -19,7 +19,7 @@
 
 | 你要做的事 | 先讀 | 需要數值時再查 |
 | --- | --- | --- |
-| 準備發佈或升級 | [版本說明](docs/releases/v1.1.0.md)、[M6](docs/plan/M6.md) | [安裝與發佈](docs/setup.md) |
+| 準備發佈或升級 | [版本說明](docs/releases/v1.2.0.md)、[M6](docs/plan/M6.md) | [安裝與發佈](docs/setup.md) |
 | 開始或繼續目前階段 | [M6](docs/plan/M6.md) | [驗收測試](docs/reference/acceptance-tests.md) |
 | 決定程式放哪個區塊 | [功能區塊](docs/design/modules.md) | |
 | 審查寫好的程式 | [Code Review 流程](docs/plan/code-review.md) | |

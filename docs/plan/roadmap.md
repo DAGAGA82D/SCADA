@@ -17,7 +17,7 @@
 
 ## 目前進度
 
-[v1.1.0](https://github.com/DAGAGA82D/SCADA/releases/tag/v1.1.0) 已於 2026-12-24 發佈，專案[公開在 GitHub](https://github.com/DAGAGA82D/SCADA)。M1 至 M5 的功能與跨階段複審都已完成，發現與修正見[審查紀錄](review-log.md)。M6 還差乾淨環境驗收與新版示範影片，見 [M6 清單](M6.md)。
+[v1.2.0](https://github.com/DAGAGA82D/SCADA/releases/tag/v1.2.0) 已於 2026-12-26 發佈，專案[公開在 GitHub](https://github.com/DAGAGA82D/SCADA)。M1 至 M5 的功能與跨階段複審都已完成，發現與修正見[審查紀錄](review-log.md)。M6 還差乾淨環境驗收與新版示範影片，見 [M6 清單](M6.md)。
 
 ## 尚未簽核
 

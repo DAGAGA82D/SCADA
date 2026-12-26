@@ -11,7 +11,7 @@
 
 ## 第一次啟動
 
-1. 將整個 ZIP 解壓到可寫入的本機資料夾，保留四個程式目錄。在該處開啟 PowerShell 執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。請先確認下載來源及校驗檔。參數 `-ExecutionPolicy Bypass` 只對這次啟動的 PowerShell 有效，且須本機政策允許。若仍無法執行腳本，可依下方「分開啟動」操作。
+1. 將整個 ZIP 解壓到可寫入的本機資料夾，保留四個程式目錄。點兩下「啟動中控室.cmd」即可開啟，使用期間請勿關閉一起出現的命令視窗。也可在該處開啟 PowerShell 執行 `powershell -ExecutionPolicy Bypass -File .\Start.ps1`。請先確認下載來源及校驗檔。參數 `-ExecutionPolicy Bypass` 只對這次啟動的 PowerShell 有效，且須本機政策允許。若仍無法執行腳本，可依下方「分開啟動」操作。
 2. 等到總覽顯示「併網運轉」及 3 / 3。用 Alt+Tab 切換教官站。關閉總覽會結束腳本啟動的服務，伺服器會先存完尚未寫入的資料，最多等 5 秒。不要同時開兩套示範。
 3. 在檔案總管網址列輸入 `%LOCALAPPDATA%\ScadaDemo`，初次啟動產生的 accounts.txt 內有四個隨機密碼，以 Tab 分隔。請自行保管，匯入密碼管理器後移走明文檔。不要將此檔、資料庫或登入憑證放入作品集。重啟不會重新產生密碼。
 
