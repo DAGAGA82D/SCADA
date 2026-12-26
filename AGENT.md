@@ -6,7 +6,7 @@
 
 - **階段**：M1 至 M6 已完成跨階段複審，[v1.2.0](docs/releases/v1.2.0.md) 已於 2026-12-26 發佈。使用方式見[操作手冊](docs/DEMO.md)。
 - **審查**：2026-12-23 的發現與處理結果見[修正紀錄](docs/plan/review-log.md)。
-- **下一步**：依 [M6](docs/plan/M6.md) 完成乾淨環境驗收與示範影片，再補各階段的口頭解說與[正式簽核](docs/plan/roadmap.md#尚未簽核)。
+- **下一步**：依 [M6](docs/plan/M6.md) 完成乾淨環境驗收，再[簽核](docs/plan/roadmap.md#簽核紀錄) M6。M1 至 M5 已簽核。
 - **環境**：Visual Studio 2026 與 .NET 10 SDK 已安裝。
 
 ## 怎麼讀這份文件
