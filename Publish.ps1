@@ -11,7 +11,7 @@ foreach ($name in 'Plant.Simulator', 'Scada.Server', 'Plant.Station', 'Scada.Hmi
         -p:DebugType=none "-p:Version=$Version" -o "$package\$name" --nologo
     if ($LASTEXITCODE -ne 0) { throw "$name 發佈失敗" }
 }
-Copy-Item "$PSScriptRoot\docs\啟動中控室.cmd", "$PSScriptRoot\docs\Start.ps1", "$PSScriptRoot\docs\DEMO.md" $package
+Copy-Item "$PSScriptRoot\docs\啟動中控室.cmd", "$PSScriptRoot\docs\Start.ps1", "$PSScriptRoot\docs\LauncherJob.cs", "$PSScriptRoot\docs\DEMO.md" $package
 # 帳號檔與資料庫不得進入展示包。
 $private = Get-ChildItem $package -Recurse -File | Where-Object { $_.Name -like 'accounts*.txt' -or $_.Name -like '*.db*' }
 if ($private) { throw "展示包含有不該發佈的檔案：$($private.Name -join ', ')" }
