@@ -67,34 +67,53 @@ function Test-Launcher($directory, $source, $file = 'Start.ps1') {
     }
 }
 
-# 直接關閉命令視窗時，腳本會被系統終止而來不及收尾。這裡用強制結束腳本來模擬。
-function Test-ConsoleClose($script, $arguments = '') {
+# 命令視窗被關掉時，腳本來不及執行 finally。
+# Window 按下視窗的關閉鈕，伺服器應先收到停止通知。Kill 強制結束腳本，只靠程序群組收尾。
+function Test-ConsoleClose($script, $mode, $arguments = '', $expected = $names) {
     $env:HistoryDirectory = Join-Path $work ('history-' + [guid]::NewGuid())
-    $launcher = Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$script`" $arguments" -WindowStyle Hidden -PassThru
+    # 指定 conhost 才有獨立的命令視窗，不受預設終端機設定影響。
+    $console = Start-Process conhost.exe -ArgumentList "powershell -NoProfile -ExecutionPolicy Bypass -File `"$script`" $arguments" -PassThru
+    $launcher = $stop = $null
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
-            if ($launcher.HasExited) { throw '啟動腳本提早結束' }
-            if ($timer.Elapsed.TotalSeconds -gt 120) { throw '未能啟動全部四個程式' }
+            if ($console.HasExited) { throw '啟動腳本提早結束' }
+            if ($timer.Elapsed.TotalSeconds -gt 120) { throw '未能啟動全部程式' }
             Start-Sleep -Milliseconds 250
-            $running = @(Get-Process -Name $names -ErrorAction SilentlyContinue)
-        } until ($running.Count -eq 4 -and ($running | Where-Object ProcessName -eq 'Scada.Hmi').MainWindowHandle -ne [IntPtr]::Zero)
-        Stop-Process -InputObject $launcher
-        foreach ($proc in $running) {
-            if (!$proc.WaitForExit(5000)) { throw "關閉命令視窗後 $($proc.ProcessName) 仍在執行" }
+            $running = @(Get-Process -Name $expected -ErrorAction SilentlyContinue)
+            $windows = @($running | Where-Object { $_.ProcessName -in 'Plant.Station','Scada.Hmi' -and $_.MainWindowHandle -eq [IntPtr]::Zero })
+        } until ($running.Count -eq $expected.Count -and !$windows)
+        $id = (Get-CimInstance Win32_Process -Filter "ParentProcessId=$($console.Id) AND Name='powershell.exe'").ProcessId
+        $launcher = Get-Process -Id $id
+        if ($mode -eq 'Window') {
+            $line = (Get-CimInstance Win32_Process -Filter "Name='Scada.Server.exe'").CommandLine
+            if ($line -notmatch '--StopEventName=(\S+)') { throw '找不到停止事件名稱' }
+            $stop = [Threading.EventWaitHandle]::OpenExisting($Matches[1])
+            if (!$launcher.CloseMainWindow()) { throw '無法關閉命令視窗' }
+        } else {
+            Stop-Process -InputObject $launcher
         }
-        Write-Output "PASS 關閉命令視窗後沒有殘留程式 $script"
+        foreach ($proc in $running) {
+            if (!$proc.WaitForExit(8000)) { throw "關閉命令視窗後 $($proc.ProcessName) 仍在執行" }
+        }
+        # 被群組強制結束的程式，結束碼也是 0，所以改查伺服器是否收到停止通知。
+        if ($stop -and !$stop.WaitOne(0)) { throw '關閉命令視窗時，伺服器沒有收到停止通知' }
+        Write-Output "PASS 關閉命令視窗後沒有殘留程式 $mode $script"
     } finally {
-        if (!$launcher.HasExited) { Stop-Process -InputObject $launcher }
-        # 測試開始前已確認沒有同名程式，留下的都是這次啟動的。
-        Get-Process -Name $names -ErrorAction SilentlyContinue | Stop-Process
+        if ($stop) { $stop.Dispose() }
+        # 測試開始前已確認沒有同名程式，留下的都是這次啟動的。清理失敗不可蓋掉真正的錯誤。
+        $left = @($launcher, $console) + @(Get-Process -Name $names -ErrorAction SilentlyContinue) | Where-Object { $_ }
+        $left | Stop-Process -ErrorAction SilentlyContinue
+        foreach ($proc in $left) { $null = $proc.WaitForExit(5000) }
     }
 }
 
 try {
     New-Item -ItemType Directory -Path $work | Out-Null
     Test-Launcher $root $true
-    Test-ConsoleClose "$root\Start-M3.ps1" '-WithStation'
+    Test-ConsoleClose "$root\Start-M3.ps1" 'Window' '-WithStation'
+    Test-ConsoleClose "$root\Start-M3.ps1" 'Kill' '-WithStation'
+    Test-ConsoleClose "$root\Start-M2.ps1" 'Kill' '' ('Plant.Simulator', 'Plant.Station')
     & "$root\Publish.ps1" -OutputDirectory $work
     $zip = "$work\SCADA-win-x64.zip"
     $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
@@ -103,7 +122,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$work\解壓 測試")
     Test-Launcher "$work\解壓 測試" $false
     Test-Launcher "$work\解壓 測試" $false '啟動中控室.cmd'
-    Test-ConsoleClose "$work\解壓 測試\Start.ps1"
+    Test-ConsoleClose "$work\解壓 測試\Start.ps1" 'Window'
 } finally {
     $env:HistoryDirectory = $oldHistory
     if ((Test-Path -LiteralPath $work) -and (Resolve-Path -LiteralPath $work).Path -eq $work -and
