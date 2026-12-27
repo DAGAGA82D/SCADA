@@ -1,17 +1,69 @@
 ﻿$WithStation = $true
 $ErrorActionPreference = 'Stop'
-$sim = $server = $station = $null
+$sim = $server = $station = $hmi = $null
 # 具名事件用來通知伺服器正常停止。名稱每次不同，只有目前使用者的程式能觸發。
 $stopName = 'Local\ScadaStop-' + [guid]::NewGuid()
 $stopEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, $stopName)
+# Job Object 把程式綁成一組。直接關掉命令視窗時 finally 不會執行，
+# 但 Windows 會收回這個腳本持有的群組，並結束組內所有程式，不會留在背景占用連接埠。
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public sealed class ScadaJob : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Limits
+    {
+        public long ProcessTime, JobTime;
+        public uint Flags;
+        public UIntPtr MinWorkingSet, MaxWorkingSet;
+        public uint ActiveProcesses;
+        public UIntPtr Affinity;
+        public uint Priority, Scheduling;
+        public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes;
+        public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateJobObject(IntPtr security, string name);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+
+    IntPtr job;
+    public ScadaJob()
+    {
+        job = CreateJobObject(IntPtr.Zero, null);
+        if (job == IntPtr.Zero) throw new Win32Exception();
+        // 0x2000 = KILL_ON_JOB_CLOSE；9 = JobObjectExtendedLimitInformation。
+        var limits = new Limits { Flags = 0x2000 };
+        if (!SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(typeof(Limits)))) throw new Win32Exception();
+    }
+    public void Add(IntPtr process)
+    {
+        if (!AssignProcessToJobObject(job, process)) throw new Win32Exception();
+    }
+    public void Dispose()
+    {
+        if (job != IntPtr.Zero) CloseHandle(job);
+        job = IntPtr.Zero;
+    }
+}
+'@
+$job = New-Object ScadaJob
 Push-Location $PSScriptRoot
 try {
 
 
     $sim = Start-Process -FilePath '.\Plant.Simulator\Plant.Simulator.exe' -ArgumentList '--live' -WindowStyle Hidden -PassThru
+    $job.Add($sim.Handle)
     Start-Sleep -Milliseconds 800
     if ($sim.HasExited) { throw 'Simulator failed to start. Check port 15020.' }
     $server = Start-Process -FilePath '.\Scada.Server\Scada.Server.exe' -ArgumentList "--StopEventName=$stopName" -WindowStyle Hidden -PassThru -WorkingDirectory "$PSScriptRoot\Scada.Server"
+    $job.Add($server.Handle)
     $ready = $false
     for ($attempt = 0; $attempt -lt 20; $attempt++) {
         Start-Sleep -Milliseconds 400
@@ -24,9 +76,13 @@ try {
     if (!$ready) { throw 'SCADA server did not publish data.' }
     if ($WithStation) {
         $station = Start-Process -FilePath '.\Plant.Station\Plant.Station.exe' -WindowStyle Normal -PassThru
+        $job.Add($station.Handle)
     }
     Write-Host 'Close the overview to end this demo.'
-    Start-Process -FilePath '.\Scada.Hmi\Scada.Hmi.exe' -WindowStyle Normal -Wait
+    $hmi = Start-Process -FilePath '.\Scada.Hmi\Scada.Hmi.exe' -WindowStyle Normal -PassThru
+    $job.Add($hmi.Handle)
+    # 分段等待，按 Ctrl+C 才能中斷並執行下面的收尾。
+    while (!$hmi.WaitForExit(500)) { }
 } finally {
     if ($station -and !$station.HasExited) { $null = $station.CloseMainWindow() }
     if ($server -and !$server.HasExited) {
@@ -38,6 +94,9 @@ try {
         }
     }
     if ($sim -and !$sim.HasExited) { $sim.Kill() }
+    # 等教官站自己關完視窗。最多等 3 秒，仍未結束就由下一行收回群組時終止。
+    if ($station) { $null = $station.WaitForExit(3000) }
+    $job.Dispose()
     $stopEvent.Dispose()
     Pop-Location
 }

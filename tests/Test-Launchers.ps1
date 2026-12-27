@@ -67,9 +67,34 @@ function Test-Launcher($directory, $source, $file = 'Start.ps1') {
     }
 }
 
+# 直接關閉命令視窗時，腳本會被系統終止而來不及收尾。這裡用強制結束腳本來模擬。
+function Test-ConsoleClose($script, $arguments = '') {
+    $env:HistoryDirectory = Join-Path $work ('history-' + [guid]::NewGuid())
+    $launcher = Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$script`" $arguments" -WindowStyle Hidden -PassThru
+    try {
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            if ($launcher.HasExited) { throw '啟動腳本提早結束' }
+            if ($timer.Elapsed.TotalSeconds -gt 120) { throw '未能啟動全部四個程式' }
+            Start-Sleep -Milliseconds 250
+            $running = @(Get-Process -Name $names -ErrorAction SilentlyContinue)
+        } until ($running.Count -eq 4 -and ($running | Where-Object ProcessName -eq 'Scada.Hmi').MainWindowHandle -ne [IntPtr]::Zero)
+        Stop-Process -InputObject $launcher
+        foreach ($proc in $running) {
+            if (!$proc.WaitForExit(5000)) { throw "關閉命令視窗後 $($proc.ProcessName) 仍在執行" }
+        }
+        Write-Output "PASS 關閉命令視窗後沒有殘留程式 $script"
+    } finally {
+        if (!$launcher.HasExited) { Stop-Process -InputObject $launcher }
+        # 測試開始前已確認沒有同名程式，留下的都是這次啟動的。
+        Get-Process -Name $names -ErrorAction SilentlyContinue | Stop-Process
+    }
+}
+
 try {
     New-Item -ItemType Directory -Path $work | Out-Null
     Test-Launcher $root $true
+    Test-ConsoleClose "$root\Start-M3.ps1" '-WithStation'
     & "$root\Publish.ps1" -OutputDirectory $work
     $zip = "$work\SCADA-win-x64.zip"
     $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
@@ -78,6 +103,7 @@ try {
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$work\解壓 測試")
     Test-Launcher "$work\解壓 測試" $false
     Test-Launcher "$work\解壓 測試" $false '啟動中控室.cmd'
+    Test-ConsoleClose "$work\解壓 測試\Start.ps1"
 } finally {
     $env:HistoryDirectory = $oldHistory
     if ((Test-Path -LiteralPath $work) -and (Resolve-Path -LiteralPath $work).Path -eq $work -and
