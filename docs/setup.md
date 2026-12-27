@@ -125,7 +125,7 @@ powershell -ExecutionPolicy Bypass -File tests\Test-Operator.ps1
 powershell -ExecutionPolicy Bypass -File tests\Test-Scenarios.ps1
 powershell -ExecutionPolicy Bypass -File tests\Test-Buttons.ps1   # 逐一測試功能鍵
 powershell -ExecutionPolicy Bypass -File tests\Test-Launchers.ps1
-powershell -ExecutionPolicy Bypass -File Publish.ps1 -Version 1.2.0  # 展示包輸出到 output\release
+powershell -ExecutionPolicy Bypass -File Publish.ps1 -Version 1.2.1  # 展示包輸出到 output\release
 powershell -ExecutionPolicy Bypass -File tests\Test-Package.ps1 output\release\SCADA-win-x64
 ```
 
