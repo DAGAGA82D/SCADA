@@ -72,13 +72,14 @@ function Test-Launcher($directory, $source, $file = 'Start.ps1') {
 function Test-ConsoleClose($script, $mode, $arguments = '', $expected = $names) {
     $env:HistoryDirectory = Join-Path $work ('history-' + [guid]::NewGuid())
     # 指定 conhost 才有獨立的命令視窗，不受預設終端機設定影響。
-    $console = Start-Process conhost.exe -ArgumentList "powershell -NoProfile -ExecutionPolicy Bypass -File `"$script`" $arguments" -PassThru
+    # 最小化可避免滑鼠點到視窗。點到會進入選取狀態，暫停輸出，啟動也會跟著停住。
+    $console = Start-Process conhost.exe -ArgumentList "powershell -NoProfile -ExecutionPolicy Bypass -File `"$script`" $arguments" -WindowStyle Minimized -PassThru
     $launcher = $stop = $null
     try {
         $timer = [Diagnostics.Stopwatch]::StartNew()
         do {
             if ($console.HasExited) { throw '啟動腳本提早結束' }
-            if ($timer.Elapsed.TotalSeconds -gt 120) { throw '未能啟動全部程式' }
+            if ($timer.Elapsed.TotalSeconds -gt 120) { throw "未能啟動全部程式，已找到 $($running.ProcessName)" }
             Start-Sleep -Milliseconds 250
             $running = @(Get-Process -Name $expected -ErrorAction SilentlyContinue)
             $windows = @($running | Where-Object { $_.ProcessName -in 'Plant.Station','Scada.Hmi' -and $_.MainWindowHandle -eq [IntPtr]::Zero })
